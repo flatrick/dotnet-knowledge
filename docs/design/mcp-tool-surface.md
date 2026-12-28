@@ -448,15 +448,16 @@ These tools must stand alone for a sandboxed agent. The `cacheDir` escape hatch 
 can reach the per-user cache with its own tools; an agent confined to its workspace cannot, and for
 it a structured search that falls short has no fallback.
 
-### Roslyn API coverage is a Git checkout plus a pinned package
+### Roslyn API coverage is a Git checkout plus pinned packages
 
 `roslyn-api-docs` publishes documentation for the Roslyn packages Microsoft documents there, and
 that set stops short of the packages an agent actually references.
 So the source carries a second half: `sources.json` pins one NuGet package per `apiPackages` entry —
-`Microsoft.CodeAnalysis.Workspaces.MSBuild` 5.3.0 today — by id, version and SHA-512, and
-`sync_source` downloads it, verifies the hash before opening the archive, and normalizes each
-`lib/<framework>/` assembly-and-XML pair into a deterministic corpus of its own.
-The package is never loaded or executed: signatures come from `System.Reflection.Metadata` and prose
+`Microsoft.CodeAnalysis.Workspaces.MSBuild` and `Microsoft.CodeAnalysis.Features`, both 5.3.0
+today — by id, version and SHA-512, and `sync_source` downloads each, verifies the hash before
+opening the archive, and normalizes each `lib/<framework>/` assembly-and-XML pair into a
+deterministic corpus of its own.
+A package is never loaded or executed: signatures come from `System.Reflection.Metadata` and prose
 from the compiler-emitted XML, joined on the ECMA documentation ID they share.
 
 A compiler-emitted XML file documents one assembly per target framework, so unlike the

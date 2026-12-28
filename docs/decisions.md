@@ -24,6 +24,16 @@ and the entry links there.
 
 ---
 
+### 2026-12-28 · Packages under one source may disagree on frameworks
+
+A query omits the top-level framework triple when the packages of its one source disagree, and still
+answers. `Microsoft.CodeAnalysis.Features` has no `net472` build and `Workspaces.MSBuild` does, so
+the rejected alternative, failing closed, would fail every `roslyn-api-docs` query. `searchedSources`
+names each package's framework. Supersedes the fail-closed statement in the 2026-08-23 entry on
+Microsoft.Build.Framework.
+
+---
+
 ### 2026-08-23 · `msbuild` covers the whole MSBuild package family; a duplicate `<exception>` cref no longer fails a package
 
 Renamed `msbuild-framework` to `msbuild` and added `Microsoft.Build`, `Microsoft.Build.Utilities.Core`
