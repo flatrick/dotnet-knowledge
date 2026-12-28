@@ -54,19 +54,27 @@ sync_source(name, ref?)
 ── API docs ──────────────────────────────────────────────────────────
 framework?, on all four: which target framework of a source's pinned
     NuGet package supplement(s) to query — net472, net8.0, net9.0 or
-    net10.0 — omitted selecting the cataloged default, net10.0. An
-    unavailable value is a framework_not_available error listing the
-    available ones, never an empty result.
+    net10.0 — omitted selecting the cataloged default, net10.0. A
+    package without the requested framework is left out, the rest
+    answer, and packagesWithoutFramework names it. When no package in
+    scope has the framework, the query is a framework_not_available
+    error listing every framework in that scope, never an empty result;
+    its defaultFramework is omitted when the packages' defaults differ.
     Rejected as invalid_request with source: "dotnet-api-docs", whose
     documentation is framework-neutral. Each NuGet entry in
     searchedSources names the framework queried, on all four tools and
     even when nothing matched. effectiveFramework, defaultFramework and
     availableFrameworks repeat it at the top level only when the query
-    read one package-bearing source whose packages agree on all three;
+    covers one package-bearing source whose packages agree on all three;
     otherwise they are omitted rather than naming one arbitrarily.
     source: "msbuild" returns them; source: "roslyn-api-docs" does not,
     because its packages ship different framework sets. list_sources
     reports each package's own default and available frameworks.
+
+packagesWithoutFramework, on all four: present only when the requested
+    framework left a package out — packageId and availableFrameworks for
+    each. Empty results and lookup misses carry it too, because that is
+    where an unreported omission would read as "this API does not exist".
 
 skippedDeclarations, on all four: present only when the queried package
     corpus omits something the metadata reader could not model, and
@@ -500,16 +508,18 @@ release train — the day one of them diverges, the agreement check below withho
 for `msbuild` too.
 
 Packages never have to agree on that triple, not even within one source or one cohort. A query
-reports top-level `effectiveFramework`/`defaultFramework`/`availableFrameworks` only when it read
-exactly one package-bearing source and every package in it has the same three values. Otherwise the
-fields are omitted instead of picking one arbitrarily, and the query still succeeds. Two cases reach
-that today: an unfiltered query, which spans both `roslyn-api-docs` and `msbuild`, and a query scoped
-to `source: "roslyn-api-docs"`, whose two packages share a version but not a framework set
-(`Microsoft.CodeAnalysis.Features` has no `net472` build; `Microsoft.CodeAnalysis.Workspaces.MSBuild`
-does). Scoping with `source: "msbuild"` does return the triple. Nothing is lost when it is absent:
-every NuGet entry in `searchedSources`, and the provenance of every match from a package, carries its
-own `framework`, and `list_sources` reports each package's default and available frameworks. Only
-the misleading single-valued rollup is withheld.
+reports top-level `effectiveFramework`/`defaultFramework`/`availableFrameworks` only when it covers
+exactly one package-bearing source and every package in it has the same three values. A package left
+out for lacking the requested framework still counts, so leaving it out never makes the triple
+appear. Otherwise the fields are omitted instead of picking one arbitrarily, and the query still
+succeeds. Two cases reach that today: an unfiltered query, which spans both `roslyn-api-docs` and
+`msbuild`, and a query scoped to `source: "roslyn-api-docs"`, whose two packages share a version but
+not a framework set (`Microsoft.CodeAnalysis.Features` has no `net472` build;
+`Microsoft.CodeAnalysis.Workspaces.MSBuild` does). Scoping with `source: "msbuild"` does return the
+triple. Nothing is lost when it is absent: every NuGet entry in `searchedSources`, and the
+provenance of every match from a package, carries its own `framework`, and `list_sources` reports
+each package's default and available frameworks. Only the misleading single-valued rollup is
+withheld.
 
 ## The provenance envelope
 

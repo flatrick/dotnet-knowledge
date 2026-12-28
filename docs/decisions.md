@@ -24,6 +24,16 @@ and the entry links there.
 
 ---
 
+### 2026-12-28 · A package without the requested framework is left out and named, not an error
+
+The API tools answer from the packages that have the framework and list the others in
+`packagesWithoutFramework`. Rejected: failing the whole query, which made `net10.0` the only value an
+unscoped query accepted; and leaving packages out silently, which reads as a missing API.
+`framework_not_available` remains for a scope in which no package has the framework, even when a
+repository half could answer, because nothing would then have honored the request.
+
+---
+
 ### 2026-12-28 · Packages under one source may disagree on frameworks
 
 A query omits the top-level framework triple when the packages of its one source disagree, and still

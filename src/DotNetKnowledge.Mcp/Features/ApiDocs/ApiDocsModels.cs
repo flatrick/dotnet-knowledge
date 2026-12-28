@@ -96,6 +96,14 @@ public sealed record ApiSkipCoverage(
 
 public sealed record ApiSkipReason(string Reason, int Count);
 
+/// <summary>
+/// A package in the queried scope that has no build for the requested framework, so nothing in the
+/// answer comes from it. Reported because its declarations would otherwise read as nonexistent.
+/// </summary>
+public sealed record ApiPackageWithoutFramework(
+    string PackageId,
+    IReadOnlyList<string> AvailableFrameworks);
+
 public sealed record ApiLookupResult(
     IReadOnlyList<ApiTypeDocumentation> Matches,
     IReadOnlyList<ApiProvenance> SearchedSources,
@@ -106,7 +114,8 @@ public sealed record ApiLookupResult(
     string? EffectiveFramework,
     string? DefaultFramework,
     IReadOnlyList<string>? AvailableFrameworks,
-    ApiSkipCoverage? SkippedDeclarations);
+    ApiSkipCoverage? SkippedDeclarations,
+    IReadOnlyList<ApiPackageWithoutFramework>? PackagesWithoutFramework);
 
 /// <param name="NamespaceDepth">
 /// How many namespace segments sit between the namespace the pattern named and the type — 0 for a
@@ -149,7 +158,8 @@ public sealed record ApiSearchResult(
     string? EffectiveFramework,
     string? DefaultFramework,
     IReadOnlyList<string>? AvailableFrameworks,
-    ApiSkipCoverage? SkippedDeclarations);
+    ApiSkipCoverage? SkippedDeclarations,
+    IReadOnlyList<ApiPackageWithoutFramework>? PackagesWithoutFramework);
 
 /// <param name="MoreFromSymbol">
 /// How many further matches this symbol had that the per-symbol cap dropped from the result set, set
@@ -173,7 +183,8 @@ public sealed record ApiTextSearchResult(
     string? EffectiveFramework,
     string? DefaultFramework,
     IReadOnlyList<string>? AvailableFrameworks,
-    ApiSkipCoverage? SkippedDeclarations);
+    ApiSkipCoverage? SkippedDeclarations,
+    IReadOnlyList<ApiPackageWithoutFramework>? PackagesWithoutFramework);
 
 /// <summary>
 /// How a declaration uses the type asked about. These are different questions wearing one word:
@@ -252,17 +263,20 @@ public sealed record ApiReferenceResult(
     string? EffectiveFramework,
     string? DefaultFramework,
     IReadOnlyList<string>? AvailableFrameworks,
-    ApiSkipCoverage? SkippedDeclarations);
+    ApiSkipCoverage? SkippedDeclarations,
+    IReadOnlyList<ApiPackageWithoutFramework>? PackagesWithoutFramework);
 
 public sealed class FrameworkNotAvailableException : ArgumentException
 {
+    /// <param name="defaultFramework">Null when the packages in scope have different defaults.</param>
     public FrameworkNotAvailableException(
         string requestedFramework,
-        string defaultFramework,
+        string? defaultFramework,
         IReadOnlyList<string> availableFrameworks)
         : base(
             $"Framework '{requestedFramework}' is not available. "
-                + $"Use '{defaultFramework}' or one of: {string.Join(", ", availableFrameworks)}.",
+                + (defaultFramework is null ? "Use one of: " : $"Use '{defaultFramework}' or one of: ")
+                + $"{string.Join(", ", availableFrameworks)}.",
             "framework")
     {
         RequestedFramework = requestedFramework;
@@ -272,7 +286,7 @@ public sealed class FrameworkNotAvailableException : ArgumentException
 
     public string RequestedFramework { get; }
 
-    public string DefaultFramework { get; }
+    public string? DefaultFramework { get; }
 
     public IReadOnlyList<string> AvailableFrameworks { get; }
 }

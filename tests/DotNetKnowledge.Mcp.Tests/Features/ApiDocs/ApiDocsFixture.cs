@@ -777,7 +777,8 @@ internal static class ApiDocsFixture
 
     private sealed class FixturePackageContributor(
         bool reverseFixtureInsertion,
-        bool reverseStates = false)
+        bool reverseStates = false,
+        IReadOnlyDictionary<string, string[]>? frameworksByPackage = null)
         : ISourceGenerationContributor
     {
         public bool AppliesTo(SourceDefinition definition) =>
@@ -795,6 +796,24 @@ internal static class ApiDocsFixture
             foreach (var packageDefinition in definition.ApiPackages!)
             {
                 var state = PackageStateFor(packageDefinition);
+                if (frameworksByPackage is not null)
+                {
+                    state = state with { AvailableFrameworks = frameworksByPackage[packageDefinition.PackageId] };
+                    foreach (var framework in state.AvailableFrameworks)
+                    {
+                        await WriteFixtureCorpusAsync(
+                            supplementsDirectory,
+                            packageDefinition,
+                            state,
+                            framework,
+                            framework == "net10.0" ? MergedPackageCorpus() : LegacyPackageCorpus(),
+                            reverseFixtureInsertion,
+                            cancellationToken);
+                    }
+                    states.Add(state);
+                    continue;
+                }
+
                 await WriteFixtureCorpusAsync(
                     supplementsDirectory,
                     packageDefinition,
@@ -1070,7 +1089,29 @@ internal static class ApiDocsFixture
     /// carrying its own independently-versioned package -- the shape a cross-source unfiltered
     /// query has to compose.
     /// </summary>
-    public static async Task<ApiDocsQueryService> CreateCrossSourcePackageServiceAsync(string root)
+    public static Task<ApiDocsQueryService> CreateCrossSourcePackageServiceAsync(string root) =>
+        CreateCrossSourcePackageServiceAsync(root, [PackageDefinition()], frameworksByPackage: null);
+
+    /// <summary>
+    /// The same sources with the framework sets the real catalog has: <c>net10.0</c> everywhere,
+    /// <c>net8.0</c> in one Roslyn package only, and <c>net472</c> in the other one and in the
+    /// independent package. No package has <c>net9.0</c>.
+    /// </summary>
+    public static Task<ApiDocsQueryService> CreateUnevenFrameworkServiceAsync(string root) =>
+        CreateCrossSourcePackageServiceAsync(
+            root,
+            MultiPackageDefinitions(disagreeOnFrameworks: false),
+            new Dictionary<string, string[]>(StringComparer.Ordinal)
+            {
+                ["Fixture.Alpha"] = ["net10.0", "net8.0"],
+                ["Fixture.Zeta"] = ["net10.0", "net472"],
+                ["Fixture.Independent"] = ["net10.0", "net472"],
+            });
+
+    private static async Task<ApiDocsQueryService> CreateCrossSourcePackageServiceAsync(
+        string root,
+        ApiPackageDefinition[] roslynPackages,
+        IReadOnlyDictionary<string, string[]>? frameworksByPackage)
     {
         var dotnetRepository = Path.Combine(root, "dotnet-origin");
         var dotnetPin = await CreateRepositoryAsync(
@@ -1092,7 +1133,7 @@ internal static class ApiDocsFixture
             [
                 ApiSource("dotnet-api-docs", dotnetRepository, dotnetPin, "xml"),
                 ApiSource(
-                    "roslyn-api-docs", roslynRepository, roslynPin, "dotnet/xml", PackageDefinition()),
+                    "roslyn-api-docs", roslynRepository, roslynPin, "dotnet/xml", roslynPackages),
                 PackageOnlySource("msbuild-framework", IndependentPackageDefinition()),
             ]);
         var catalog = new SourceCatalog(catalogPath);
@@ -1100,7 +1141,8 @@ internal static class ApiDocsFixture
         var synchronizer = new SourceSynchronizer(
             catalog,
             cache,
-            [new FixturePackageContributor(reverseFixtureInsertion: false)]);
+            [new FixturePackageContributor(
+                reverseFixtureInsertion: false, frameworksByPackage: frameworksByPackage)]);
         await synchronizer.SyncAsync("dotnet-api-docs", requestedRef: null, CancellationToken.None);
         await synchronizer.SyncAsync("roslyn-api-docs", requestedRef: null, CancellationToken.None);
         await synchronizer.SyncAsync("msbuild-framework", requestedRef: null, CancellationToken.None);

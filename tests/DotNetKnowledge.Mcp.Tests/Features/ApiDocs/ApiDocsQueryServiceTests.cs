@@ -1215,6 +1215,64 @@ public sealed class ApiDocsQueryServiceTests
     }
 
     [TestMethod]
+    public async Task CursorsBindTheFrameworkWhenPackagesAreLeftOutAndNoTopLevelFrameworkIsReported()
+    {
+        var root = Path.Combine(Path.GetTempPath(), $"dotnet-knowledge-tests-{Guid.NewGuid():N}");
+
+        try
+        {
+            var service = await CreateUnevenFrameworkServiceAsync(root);
+            var none = CancellationToken.None;
+            var pagers = new Func<string, string?, Task<(string? Effective, string? Next)>>[]
+            {
+                async (framework, cursor) =>
+                {
+                    var page = await service.LookupAsync("Widget", null, framework, 1, cursor, none);
+                    return (page.EffectiveFramework, page.NextPageToken);
+                },
+                async (framework, cursor) =>
+                {
+                    var page = await service.SearchAsync("Widget", null, framework, 1, cursor, none);
+                    return (page.EffectiveFramework, page.NextPageToken);
+                },
+                async (framework, cursor) =>
+                {
+                    var page = await service.SearchTextAsync("widget", null, framework, 1, cursor, none);
+                    return (page.EffectiveFramework, page.NextPageToken);
+                },
+                async (framework, cursor) =>
+                {
+                    var page = await service.FindReferencesAsync(
+                        "System.String", null, null, null, framework, 1, cursor, none);
+                    return (page.EffectiveFramework, page.NextPageToken);
+                },
+            };
+
+            foreach (var pager in pagers)
+            {
+                foreach (var (issued, other) in new[]
+                {
+                    ("net472", "net8.0"), ("net8.0", "net472"), ("net472", "net10.0"), ("net10.0", "net8.0"),
+                })
+                {
+                    var first = await pager(issued, null);
+                    Assert.IsNull(first.Effective);
+                    Assert.IsNotNull(first.Next);
+                    await pager(issued, first.Next);
+                    var error = await Assert.ThrowsExactlyAsync<ArgumentException>(
+                        () => pager(other, first.Next));
+                    Assert.AreEqual("cursor", error.ParamName);
+                }
+            }
+        }
+        finally
+        {
+            if (Directory.Exists(root))
+                DeleteDirectory(root);
+        }
+    }
+
+    [TestMethod]
     public async Task EmptyResultsRetainAllGitAndNuGetCoverage()
     {
         var root = Path.Combine(Path.GetTempPath(), $"dotnet-knowledge-tests-{Guid.NewGuid():N}");

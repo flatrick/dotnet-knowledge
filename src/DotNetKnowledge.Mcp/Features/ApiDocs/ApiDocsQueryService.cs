@@ -148,7 +148,8 @@ public sealed class ApiDocsQueryService
             composition.EffectiveFramework,
             composition.DefaultFramework,
             composition.AvailableFrameworks,
-            composition.SkippedDeclarations);
+            composition.SkippedDeclarations,
+            composition.PackagesWithoutFramework);
     }
 
     private static ApiMemberDocumentation ToSignature(ApiMemberDocumentation member) =>
@@ -230,7 +231,8 @@ public sealed class ApiDocsQueryService
             EffectiveFramework: composition.EffectiveFramework,
             DefaultFramework: composition.DefaultFramework,
             AvailableFrameworks: composition.AvailableFrameworks,
-            SkippedDeclarations: composition.SkippedDeclarations);
+            SkippedDeclarations: composition.SkippedDeclarations,
+            PackagesWithoutFramework: composition.PackagesWithoutFramework);
     }
 
     // search_api matches type names, not members: a Type.Member name, or a generic type's full name
@@ -326,7 +328,8 @@ public sealed class ApiDocsQueryService
             EffectiveFramework: composition.EffectiveFramework,
             DefaultFramework: composition.DefaultFramework,
             AvailableFrameworks: composition.AvailableFrameworks,
-            SkippedDeclarations: composition.SkippedDeclarations);
+            SkippedDeclarations: composition.SkippedDeclarations,
+            PackagesWithoutFramework: composition.PackagesWithoutFramework);
     }
 
     public Task<ApiReferenceResult> FindReferencesAsync(
@@ -437,7 +440,8 @@ public sealed class ApiDocsQueryService
             EffectiveFramework: composition.EffectiveFramework,
             DefaultFramework: composition.DefaultFramework,
             AvailableFrameworks: composition.AvailableFrameworks,
-            SkippedDeclarations: composition.SkippedDeclarations);
+            SkippedDeclarations: composition.SkippedDeclarations,
+            PackagesWithoutFramework: composition.PackagesWithoutFramework);
     }
 
     /// <summary>
@@ -486,6 +490,7 @@ public sealed class ApiDocsQueryService
     {
         var repositoryReads = new List<T>();
         var packageReads = new List<(string SourceName, T Read)>();
+        var withoutFramework = new List<ApiPackageSyncState>();
         foreach (var sourceName in sourceNames)
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -500,18 +505,25 @@ public sealed class ApiDocsQueryService
                             ? reader(new RepositoryApiDocsBackend(sourceName, snapshot))
                             : null;
                         var packages = new List<T>();
+                        var skipped = new List<ApiPackageSyncState>();
                         if (snapshot.Definition.ApiPackages is { Count: > 0 })
                         {
                             foreach (var package in OrderPackages(snapshot.Definition.ApiPackages))
                             {
                                 if (package is null)
                                     throw new InvalidDataException("The API package definition cannot be null.");
-                                var framework = ResolveFramework(snapshot, package.PackageId, requestedFramework);
+                                var state = FindPackageState(snapshot, package.PackageId);
+                                var framework = ResolveFramework(state, requestedFramework);
+                                if (framework is null)
+                                {
+                                    skipped.Add(state);
+                                    continue;
+                                }
                                 packages.Add(reader(new PackageApiDocsBackend(
                                     snapshot, package.PackageId, framework)));
                             }
                         }
-                        return new SourceReads<T>(repository, packages);
+                        return new SourceReads<T>(repository, packages, skipped);
                     },
                     cancellationToken).ConfigureAwait(false);
             }
@@ -523,7 +535,14 @@ public sealed class ApiDocsQueryService
             if (sourceReads.Repository is not null)
                 repositoryReads.Add(sourceReads.Repository);
             packageReads.AddRange(sourceReads.Packages.Select(read => (sourceName, read)));
+            withoutFramework.AddRange(sourceReads.WithoutFramework);
         }
+
+        // Only a scope in which no package has the framework is an error. The repository halves are
+        // framework-neutral, so answering from them alone would hide that nothing honored the
+        // request.
+        if (packageReads.Count == 0 && withoutFramework.Count > 0)
+            throw FrameworkNotAvailable(requestedFramework!, withoutFramework);
 
         var reads = repositoryReads.Concat(packageReads.Select(item => item.Read)).ToArray();
         var searchedSources = reads
@@ -532,7 +551,7 @@ public sealed class ApiDocsQueryService
         if (packageReads.Count == 0)
         {
             return new ComposedReads<T>(
-                reads, searchedSources, null, null, null, null);
+                reads, searchedSources, null, null, null, null, null);
         }
 
         var packageCoveragesBySource = packageReads
@@ -548,8 +567,11 @@ public sealed class ApiDocsQueryService
         // matrix than another package under it (Microsoft.CodeAnalysis.Features has no net472
         // build; Workspaces.MSBuild does), so per-source agreement is checked too rather than
         // assumed. Either way, no information is lost: every hit still carries its own
-        // NuGetProvenance.Framework.
-        var frameworksAgree = packageCoveragesBySource.Length == 1
+        // NuGetProvenance.Framework. A package skipped for lacking the requested framework counts as
+        // disagreeing: judging only the packages that answered would make the triple appear because
+        // of the skip, and claim for the whole scope what holds for part of it.
+        var frameworksAgree = withoutFramework.Count == 0
+            && packageCoveragesBySource.Length == 1
             && packageCoveragesBySource[0].Skip(1).All(item =>
                 string.Equals(item.EffectiveFramework, allCoverages[0].EffectiveFramework, StringComparison.Ordinal)
                 && string.Equals(item.DefaultFramework, allCoverages[0].DefaultFramework, StringComparison.Ordinal)
@@ -559,7 +581,18 @@ public sealed class ApiDocsQueryService
         if (!frameworksAgree)
         {
             return new ComposedReads<T>(
-                reads, searchedSources, null, null, null, MergeSkipped(allCoverages));
+                reads,
+                searchedSources,
+                null,
+                null,
+                null,
+                MergeSkipped(allCoverages),
+                withoutFramework.Count == 0
+                    ? null
+                    : withoutFramework
+                        .Select(state => new ApiPackageWithoutFramework(
+                            state.PackageId, state.AvailableFrameworks.ToArray()))
+                        .ToArray());
         }
 
         var soleCoverage = allCoverages[0];
@@ -569,7 +602,8 @@ public sealed class ApiDocsQueryService
             soleCoverage.EffectiveFramework,
             soleCoverage.DefaultFramework,
             soleCoverage.AvailableFrameworks,
-            MergeSkipped(allCoverages));
+            MergeSkipped(allCoverages),
+            PackagesWithoutFramework: null);
     }
 
     /// <summary>
@@ -603,10 +637,7 @@ public sealed class ApiDocsQueryService
             reports.Any(report => report!.ReasonsArePartial));
     }
 
-    private static string ResolveFramework(
-        SourceSnapshot snapshot,
-        string packageId,
-        string? requestedFramework)
+    private static ApiPackageSyncState FindPackageState(SourceSnapshot snapshot, string packageId)
     {
         var states = (snapshot.State.ApiPackages ?? [])
             .Where(state => state is not null
@@ -621,17 +652,39 @@ public sealed class ApiDocsQueryService
         var state = states[0];
         if (state.AvailableFrameworks is null || state.AvailableFrameworks.Count == 0)
             throw new InvalidDataException("The synchronized API package has no available frameworks.");
+        return state;
+    }
+
+    /// <summary>
+    /// The package's own spelling of the framework to query, or null when the caller requested one
+    /// this package has no build for.
+    /// </summary>
+    private static string? ResolveFramework(ApiPackageSyncState state, string? requestedFramework)
+    {
         var effective = requestedFramework ?? state.DefaultFramework;
         var canonical = state.AvailableFrameworks.FirstOrDefault(item =>
             string.Equals(item, effective, StringComparison.OrdinalIgnoreCase));
-        if (canonical is null)
-        {
-            throw new FrameworkNotAvailableException(
-                effective,
-                state.DefaultFramework,
-                state.AvailableFrameworks.ToArray());
-        }
+        if (canonical is null && requestedFramework is null)
+            throw FrameworkNotAvailable(effective, [state]);
         return canonical;
+    }
+
+    private static FrameworkNotAvailableException FrameworkNotAvailable(
+        string requestedFramework,
+        IReadOnlyList<ApiPackageSyncState> packages)
+    {
+        var defaults = packages
+            .Select(package => package.DefaultFramework)
+            .Distinct(StringComparer.Ordinal)
+            .ToArray();
+        return new FrameworkNotAvailableException(
+            requestedFramework,
+            defaults.Length == 1 ? defaults[0] : null,
+            packages
+                .SelectMany(package => package.AvailableFrameworks)
+                .Distinct(StringComparer.Ordinal)
+                .OrderBy(framework => framework, StringComparer.Ordinal)
+                .ToArray());
     }
 
     private static IOrderedEnumerable<ApiPackageDefinition> OrderPackages(
@@ -708,7 +761,10 @@ public sealed class ApiDocsQueryService
         int Offset,
         IReadOnlyList<string> Revisions);
 
-    private sealed record SourceReads<T>(T? Repository, IReadOnlyList<T> Packages)
+    private sealed record SourceReads<T>(
+        T? Repository,
+        IReadOnlyList<T> Packages,
+        IReadOnlyList<ApiPackageSyncState> WithoutFramework)
         where T : class;
 
     private sealed record ComposedReads<T>(
@@ -717,7 +773,8 @@ public sealed class ApiDocsQueryService
         string? EffectiveFramework,
         string? DefaultFramework,
         IReadOnlyList<string>? AvailableFrameworks,
-        ApiSkipCoverage? SkippedDeclarations)
+        ApiSkipCoverage? SkippedDeclarations,
+        IReadOnlyList<ApiPackageWithoutFramework>? PackagesWithoutFramework)
         where T : class;
 
 }

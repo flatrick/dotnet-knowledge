@@ -312,6 +312,188 @@ public sealed class ApiDocsToolTests
     }
 
     [TestMethod]
+    public async Task EveryApiToolAnswersWithoutThePackagesThatLackTheFrameworkAndNamesThem()
+    {
+        var root = Path.Combine(Path.GetTempPath(), $"dotnet-knowledge-tests-{Guid.NewGuid():N}");
+
+        try
+        {
+            var service = await CreateUnevenFrameworkServiceAsync(root);
+
+            await AssertSkipsAsync(
+                "roslyn-api-docs", "net472", ["Fixture.Zeta"], ["Fixture.Alpha: net10.0, net8.0"]);
+            await AssertSkipsAsync(
+                source: null,
+                "net472",
+                ["Fixture.Independent", "Fixture.Zeta"],
+                ["Fixture.Alpha: net10.0, net8.0"]);
+            // One package answers here, and it agrees with itself on every framework value. The
+            // skipped ones still have to keep the top-level fields away.
+            await AssertSkipsAsync(
+                source: null,
+                "net8.0",
+                ["Fixture.Alpha"],
+                ["Fixture.Independent: net10.0, net472", "Fixture.Zeta: net10.0, net472"]);
+
+            // Every package has net10.0, so there is nothing to report.
+            await AssertSkipsAsync(
+                source: null,
+                "net10.0",
+                ["Fixture.Alpha", "Fixture.Independent", "Fixture.Zeta"],
+                expectedSkips: null);
+            await AssertSkipsAsync(
+                source: null,
+                framework: null,
+                ["Fixture.Alpha", "Fixture.Independent", "Fixture.Zeta"],
+                expectedSkips: null);
+
+            async Task AssertSkipsAsync(
+                string? source, string? framework, string[] expectedSearched, string[]? expectedSkips)
+            {
+                var cancellation = CancellationToken.None;
+                var typeName = framework is null or "net10.0" ? "StringDerived" : "LegacyWidget";
+                var hits = new[]
+                {
+                    (Property: "matches", Json: await ApiDocsTool.LookupApi(
+                        typeName, service, cancellation, source, framework)),
+                    (Property: "items", Json: await ApiDocsTool.SearchApi(
+                        typeName, service, cancellation, source, framework)),
+                    (Property: "hits", Json: await ApiDocsTool.SearchApiText(
+                        "widget", service, cancellation, source, framework)),
+                    (Property: "hits", Json: await ApiDocsTool.FindApiReferences(
+                        "System.String", service, cancellation, source: source, framework: framework)),
+                };
+                foreach (var (property, json) in hits)
+                {
+                    using var document = JsonDocument.Parse(json);
+                    Assert.IsFalse(document.RootElement.TryGetProperty("error", out _), json);
+                    Assert.AreNotEqual(0, document.RootElement.GetProperty(property).GetArrayLength());
+                    AssertCoverage(document.RootElement);
+                }
+
+                var misses = new[]
+                {
+                    (Error: "not_found", Json: await ApiDocsTool.LookupApi(
+                        "MissingType", service, cancellation, source, framework)),
+                    (Error: "member_not_found", Json: await ApiDocsTool.LookupApi(
+                        typeName + ".Missing", service, cancellation, source, framework)),
+                    (Error: null, Json: await ApiDocsTool.SearchApi(
+                        "MissingType", service, cancellation, source, framework)),
+                    (Error: null, Json: await ApiDocsTool.SearchApiText(
+                        "definitely absent prose", service, cancellation, source, framework)),
+                    (Error: (string?)null, Json: await ApiDocsTool.FindApiReferences(
+                        "System.DefinitelyMissing", service, cancellation,
+                        source: source, framework: framework)),
+                };
+                foreach (var (expectedError, json) in misses)
+                {
+                    using var document = JsonDocument.Parse(json);
+                    Assert.AreEqual(
+                        expectedError,
+                        document.RootElement.TryGetProperty("error", out var error)
+                            ? error.GetString()
+                            : null);
+                    AssertCoverage(document.RootElement);
+                }
+
+                void AssertCoverage(JsonElement response)
+                {
+                    CollectionAssert.AreEqual(
+                        expectedSearched,
+                        response.GetProperty("searchedSources").EnumerateArray()
+                            .Where(item => item.GetProperty("kind").GetString() == "nuget")
+                            .Select(item => item.GetProperty("packageId").GetString())
+                            .Order(StringComparer.Ordinal)
+                            .ToArray());
+                    Assert.AreEqual(
+                        expectedSkips is not null,
+                        response.TryGetProperty("packagesWithoutFramework", out var skipped));
+                    if (expectedSkips is not null)
+                    {
+                        CollectionAssert.AreEqual(
+                            expectedSkips,
+                            skipped.EnumerateArray()
+                                .Select(item => $"{item.GetProperty("packageId").GetString()}: "
+                                    + string.Join(", ", item.GetProperty("availableFrameworks")
+                                        .EnumerateArray()
+                                        .Select(value => value.GetString())))
+                                .Order(StringComparer.Ordinal)
+                                .ToArray());
+                    }
+                    Assert.IsFalse(response.TryGetProperty("effectiveFramework", out _));
+                    Assert.IsFalse(response.TryGetProperty("defaultFramework", out _));
+                    Assert.IsFalse(response.TryGetProperty("availableFrameworks", out _));
+                }
+            }
+        }
+        finally
+        {
+            if (Directory.Exists(root))
+                DeleteDirectory(root);
+        }
+    }
+
+    [TestMethod]
+    public async Task AFrameworkNoPackageInScopeHasListsTheFrameworksOfTheWholeScope()
+    {
+        var root = Path.Combine(Path.GetTempPath(), $"dotnet-knowledge-tests-{Guid.NewGuid():N}");
+        var disagreeingRoot = Path.Combine(
+            Path.GetTempPath(), $"dotnet-knowledge-tests-{Guid.NewGuid():N}");
+
+        try
+        {
+            var service = await CreateUnevenFrameworkServiceAsync(root);
+            var cancellation = CancellationToken.None;
+            foreach (var (source, framework, expected) in new[]
+            {
+                ((string?)null, "net9.0", new[] { "net10.0", "net472", "net8.0" }),
+                ("roslyn-api-docs", "net9.0", ["net10.0", "net472", "net8.0"]),
+                ("msbuild-framework", "net8.0", ["net10.0", "net472"]),
+            })
+            {
+                foreach (var json in new[]
+                {
+                    await ApiDocsTool.LookupApi("Widget", service, cancellation, source, framework),
+                    await ApiDocsTool.SearchApi("Widget", service, cancellation, source, framework),
+                    await ApiDocsTool.SearchApiText("widget", service, cancellation, source, framework),
+                    await ApiDocsTool.FindApiReferences(
+                        "System.String", service, cancellation, source: source, framework: framework),
+                })
+                {
+                    using var document = JsonDocument.Parse(json);
+                    Assert.AreEqual(
+                        "framework_not_available", document.RootElement.GetProperty("error").GetString());
+                    Assert.AreEqual(
+                        "net10.0", document.RootElement.GetProperty("defaultFramework").GetString());
+                    CollectionAssert.AreEqual(
+                        expected,
+                        document.RootElement.GetProperty("availableFrameworks")
+                            .EnumerateArray()
+                            .Select(item => item.GetString())
+                            .ToArray());
+                }
+            }
+
+            // Packages with different defaults have no single one to suggest.
+            var disagreeing = await CreateMultiPackageServiceAsync(
+                disagreeingRoot, disagreeOnFrameworks: true);
+            using var withoutDefault = JsonDocument.Parse(await ApiDocsTool.SearchApi(
+                "Widget", disagreeing, cancellation, framework: "net7.0"));
+            Assert.AreEqual(
+                "framework_not_available", withoutDefault.RootElement.GetProperty("error").GetString());
+            Assert.IsFalse(withoutDefault.RootElement.TryGetProperty("defaultFramework", out _));
+        }
+        finally
+        {
+            foreach (var directory in new[] { root, disagreeingRoot })
+            {
+                if (Directory.Exists(directory))
+                    DeleteDirectory(directory);
+            }
+        }
+    }
+
+    [TestMethod]
     public async Task EveryApiToolReportsAnUnavailableFrameworkAsAStructuredFailure()
     {
         var root = Path.Combine(Path.GetTempPath(), $"dotnet-knowledge-tests-{Guid.NewGuid():N}");
