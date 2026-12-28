@@ -936,7 +936,7 @@ public sealed class SourceSynchronizerTests
         finally
         {
             if (Directory.Exists(root))
-                DeleteDirectory(root);
+                await DeleteDirectoryAfterKilledGitAsync(root);
         }
     }
 
@@ -960,7 +960,7 @@ public sealed class SourceSynchronizerTests
         finally
         {
             if (Directory.Exists(root))
-                DeleteDirectory(root);
+                await DeleteDirectoryAfterKilledGitAsync(root);
         }
     }
 
@@ -993,7 +993,7 @@ public sealed class SourceSynchronizerTests
         finally
         {
             if (Directory.Exists(root))
-                DeleteDirectory(root);
+                await DeleteDirectoryAfterKilledGitAsync(root);
         }
     }
 
@@ -1167,10 +1167,14 @@ public sealed class SourceSynchronizerTests
         }
     }
 
-    /// <summary>Walk expires before git can start; every other tier is generous.</summary>
+    /// <summary>
+    /// Walk has expired before git starts; every other tier is generous. Zero is what makes that
+    /// certain: it cancels the token on creation, while any positive ceiling is a timer that a busy
+    /// machine can fire after git has already finished.
+    /// </summary>
     private static GitTimeouts WalkExpiresImmediately { get; } = new(
         Quick: TimeSpan.FromMinutes(2),
-        Walk: TimeSpan.FromMilliseconds(1),
+        Walk: TimeSpan.Zero,
         Bulk: TimeSpan.FromMinutes(2));
 
     private static async Task<(SourceCatalog Catalog, SourceCache Cache)> CreateFixtureAsync(string root)
@@ -1333,6 +1337,22 @@ public sealed class SourceSynchronizerTests
 
         Assert.AreEqual(0, process.ExitCode, $"git {string.Join(' ', arguments)} failed: {stderr}");
         return stdout;
+    }
+
+    /// <summary>
+    /// Deletes a tree in which an expired timeout has just killed git. Killing a process does not
+    /// wait for its exit, and until then Windows keeps its working directory locked. The rename
+    /// succeeds only once nothing holds the tree, which is the signal the synchronizer itself uses.
+    /// </summary>
+    private static async Task DeleteDirectoryAfterKilledGitAsync(string path)
+    {
+        var released = path + ".released";
+        await SourceSynchronizer.MoveDirectoryWhenReadyAsync(
+            path,
+            released,
+            TimeSpan.FromSeconds(10),
+            CancellationToken.None);
+        DeleteDirectory(released);
     }
 
     private static void DeleteDirectory(string path)

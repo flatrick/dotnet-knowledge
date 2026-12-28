@@ -16,7 +16,10 @@ public sealed class PackageApiDocsBackendTests
     [TestInitialize]
     public void Initialize()
     {
-        _root = Path.Combine(Path.GetTempPath(), $"dotnet-knowledge-package-backend-{Guid.NewGuid():N}");
+        // Git for Windows rejects paths over 260 characters unless core.longpaths is set, and a sync
+        // adds 157 below a backend root: the staged generation plus a pack file name. A short name
+        // here, and short or no subdirectories in the tests, leaves room for a long temp path.
+        _root = Path.Combine(Path.GetTempPath(), $"dk-{Path.GetRandomFileName()}");
         Directory.CreateDirectory(_root);
     }
 
@@ -95,7 +98,7 @@ public sealed class PackageApiDocsBackendTests
     public async Task RepositoryAndPackageReadsCarryEquivalentCanonicalDeclarationIds()
     {
         var package = await ApiDocsFixture.CreatePackageBackendAsync(Path.Combine(_root, "package"));
-        var repository = await ApiDocsFixture.CreateWidgetRepositoryBackendAsync(Path.Combine(_root, "repository"));
+        var repository = await ApiDocsFixture.CreateWidgetRepositoryBackendAsync(Path.Combine(_root, "repo"));
 
         var packageLookup = package.Lookup("System.Widget.Create", CancellationToken.None);
         var repositoryLookup = repository.Lookup("System.Widget.Create", CancellationToken.None);
@@ -146,7 +149,7 @@ public sealed class PackageApiDocsBackendTests
     public async Task RepositoryNamespaceTextUsesCanonicalNamespaceIdentity()
     {
         var backend = await ApiDocsFixture.CreateRepositoryBackendAsync(
-            Path.Combine(_root, "namespace"),
+            _root,
             [("xml/ns-System.Example.xml", """
                 <Namespace Name="System.Example">
                   <Docs><summary>Namespace identity needle.</summary></Docs>
@@ -163,7 +166,7 @@ public sealed class PackageApiDocsBackendTests
     public async Task RepositoryTextIgnoresNonDeclarationXmlIndexes()
     {
         var backend = await ApiDocsFixture.CreateRepositoryBackendAsync(
-            Path.Combine(_root, "index-root"),
+            _root,
             [
                 ("xml/index.xml", "<Overview><Docs><summary>Index-only needle.</summary></Docs></Overview>"),
                 ("xml/System/Valid.xml", """
@@ -184,14 +187,14 @@ public sealed class PackageApiDocsBackendTests
     public async Task RepositoryLookupRejectsMissingAndMalformedCanonicalDocIds()
     {
         var missing = await ApiDocsFixture.CreateRepositoryBackendAsync(
-            Path.Combine(_root, "missing-id"),
+            Path.Combine(_root, "missing"),
             [("xml/System/Broken.xml", """
                 <Type Name="Broken" FullName="System.Broken">
                   <TypeSignature Language="C#" Value="public class Broken" />
                 </Type>
                 """)]);
         var malformed = await ApiDocsFixture.CreateRepositoryBackendAsync(
-            Path.Combine(_root, "malformed-id"),
+            Path.Combine(_root, "malformed"),
             [("xml/System/Broken.xml", """
                 <Type Name="Broken" FullName="System.Broken">
                   <TypeSignature Language="DocId" Value="M:System.Broken" />
@@ -232,7 +235,7 @@ public sealed class PackageApiDocsBackendTests
         for (var index = 0; index < cases.Length; index++)
         {
             var backend = await ApiDocsFixture.CreateRepositoryBackendAsync(
-                Path.Combine(_root, "member-id-" + index),
+                Path.Combine(_root, "member-" + index),
                 [("xml/System/Broken.xml", cases[index])]);
             Assert.ThrowsExactly<InvalidDataException>(() =>
                 backend.Lookup("System.Broken", CancellationToken.None));
@@ -243,7 +246,7 @@ public sealed class PackageApiDocsBackendTests
     public async Task RepositoryConversionUsesTheReturnQualifiedCanonicalDocIdVariant()
     {
         var backend = await ApiDocsFixture.CreateRepositoryBackendAsync(
-            Path.Combine(_root, "conversion-id"),
+            _root,
             [("xml/System/Convertible.xml", """
                 <Type Name="Convertible" FullName="System.Convertible">
                   <TypeSignature Language="DocId" Value="T:System.Convertible" />
@@ -269,7 +272,7 @@ public sealed class PackageApiDocsBackendTests
     public async Task RepositoryCheckedConversionUsesTheReturnQualifiedCanonicalDocIdVariant()
     {
         var backend = await ApiDocsFixture.CreateRepositoryBackendAsync(
-            Path.Combine(_root, "checked-conversion-id"),
+            _root,
             [("xml/System/Convertible.xml", """
                 <Type Name="Convertible" FullName="System.Convertible">
                   <TypeSignature Language="DocId" Value="T:System.Convertible" />
@@ -303,7 +306,7 @@ public sealed class PackageApiDocsBackendTests
         {
             var ordered = index == 0 ? signatures : signatures.Reverse().ToArray();
             var backend = await ApiDocsFixture.CreateRepositoryBackendAsync(
-                Path.Combine(_root, "ambiguous-member-" + index),
+                Path.Combine(_root, "order-" + index),
                 [("xml/System/Ambiguous.xml", $$"""
                     <Type Name="Ambiguous" FullName="System.Ambiguous">
                       <TypeSignature Language="DocId" Value="T:System.Ambiguous" />
@@ -323,7 +326,7 @@ public sealed class PackageApiDocsBackendTests
     public async Task RepositoryMemberCollapsesIdenticalDocIdAlternates()
     {
         var backend = await ApiDocsFixture.CreateRepositoryBackendAsync(
-            Path.Combine(_root, "identical-member-alternates"),
+            _root,
             [("xml/System/Stable.xml", """
                 <Type Name="Stable" FullName="System.Stable">
                   <TypeSignature Language="DocId" Value="T:System.Stable" />
@@ -345,14 +348,14 @@ public sealed class PackageApiDocsBackendTests
     public async Task RepositoryRejectsControlCharactersInCanonicalDeclarationIds()
     {
         var type = await ApiDocsFixture.CreateRepositoryBackendAsync(
-            Path.Combine(_root, "control-type-id"),
+            Path.Combine(_root, "type"),
             [("xml/System/Bad.xml", """
                 <Type Name="Bad" FullName="System.Bad">
                   <TypeSignature Language="DocId" Value="T:System.Bad&#x7F;Type" />
                 </Type>
                 """)]);
         var member = await ApiDocsFixture.CreateRepositoryBackendAsync(
-            Path.Combine(_root, "control-member-id"),
+            Path.Combine(_root, "member"),
             [("xml/System/Bad.xml", """
                 <Type Name="Bad" FullName="System.Bad">
                   <TypeSignature Language="DocId" Value="T:System.Bad" />
@@ -363,7 +366,7 @@ public sealed class PackageApiDocsBackendTests
                 </Type>
                 """)]);
         var namespaced = await ApiDocsFixture.CreateRepositoryBackendAsync(
-            Path.Combine(_root, "control-namespace-id"),
+            Path.Combine(_root, "namespace"),
             [("xml/ns-System.Bad.xml", """
                 <Namespace Name="System.Bad&#x7F;Namespace">
                   <Docs><summary>Control identity needle.</summary></Docs>
@@ -382,7 +385,7 @@ public sealed class PackageApiDocsBackendTests
     public async Task RepositoryLookupRejectsDuplicateTypeDeclarationIds()
     {
         var backend = await ApiDocsFixture.CreateRepositoryBackendAsync(
-            Path.Combine(_root, "duplicate-type-id"),
+            _root,
             [
                 ("xml/System/Holder.xml", """
                     <Type Name="Holder" FullName="System.Holder">
@@ -404,7 +407,7 @@ public sealed class PackageApiDocsBackendTests
     public async Task RepositoryTextReadRejectsDuplicateNamespaceAndMemberDeclarationIds()
     {
         var duplicateNamespaces = await ApiDocsFixture.CreateRepositoryBackendAsync(
-            Path.Combine(_root, "duplicate-namespaces"),
+            Path.Combine(_root, "namespaces"),
             [
                 ("xml/ns-System.Example.xml", """
                     <Namespace Name="System.Example">
@@ -418,7 +421,7 @@ public sealed class PackageApiDocsBackendTests
                     """),
             ]);
         var duplicateMembers = await ApiDocsFixture.CreateRepositoryBackendAsync(
-            Path.Combine(_root, "duplicate-members-text"),
+            Path.Combine(_root, "members"),
             [("xml/System/Broken.xml", """
                 <Type Name="Broken" FullName="System.Broken">
                   <TypeSignature Language="DocId" Value="T:System.Broken" />
