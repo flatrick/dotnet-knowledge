@@ -100,7 +100,7 @@ lookup_api(symbol, source?, framework?, limit?, cursor?)
       can see the full matched set even when a page shows only some of
       their members
 
-search_api(pattern, framework?, limit?, cursor?)
+search_api(pattern, source?, framework?, limit?, cursor?)
     → candidate fully-qualified names ONLY, no bodies
     → pattern matches anywhere in the fully-qualified name: the whole
       name ("System.Text.Json.JsonSerializer"), a namespace segment in
@@ -535,8 +535,9 @@ envelope above; `kind: "nuget"` names the package, version, verified `sha512`, f
 ```
 
 A pagination cursor binds every participating revision — each source's Git commit, each package's
-version and hash — and the canonical framework, so re-synchronizing or switching framework mid-page
-rejects the cursor rather than silently paging a different result set.
+version and hash — the requested `source` and the canonical framework, so re-synchronizing or
+switching source or framework mid-page rejects the cursor rather than silently paging a different
+result set.
 
 When one response contains matches from both API repositories, each match carries its own source
 envelope; provenance is never collapsed into one ambiguous top-level revision.
@@ -564,8 +565,9 @@ The second failure is the dangerous one, because nothing about it looks like an 
 tools check for the source and fail fast, and the failure message names the remedy in imperative
 form, because the reader is an LLM.
 
-An API query with no `source` restriction requires both API-doc repositories to be synchronized.
+An API query with no `source` restriction requires every API-docs source to be synchronized.
 It never searches only the available subset, because an incomplete result set looks authoritative.
+All four API tools accept `source`, and a query that names one requires only that source.
 
 ```json
 {

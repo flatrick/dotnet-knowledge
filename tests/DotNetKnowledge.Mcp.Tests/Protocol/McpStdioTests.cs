@@ -65,6 +65,7 @@ public sealed class McpStdioTests
             CollectionAssert.Contains(names, "get_doc_outline");
             AssertOptional(tools, "sync_source", "ref");
             AssertOptional(tools, "lookup_api", "source");
+            AssertOptional(tools, "search_api", "source");
             AssertOptional(tools, "search_api", "limit");
             AssertOptional(tools, "search_api", "cursor");
             AssertOptional(tools, "search_docs", "regex");

@@ -1,7 +1,10 @@
+using System.Reflection;
 using System.Text;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using DotNetKnowledge.Mcp.Features.ApiDocs;
 using DotNetKnowledge.Mcp.Sources;
+using ModelContextProtocol.Server;
 using static DotNetKnowledge.Mcp.Tests.Features.ApiDocs.ApiDocsFixture;
 
 namespace DotNetKnowledge.Mcp.Tests.Features.ApiDocs;
@@ -362,6 +365,68 @@ public sealed class ApiDocsToolTests
         {
             if (Directory.Exists(root))
                 DeleteDirectory(root);
+        }
+    }
+
+    [TestMethod]
+    public async Task SearchApiAppliesTheSourceAndReportsItsMisuse()
+    {
+        var root = Path.Combine(Path.GetTempPath(), $"dotnet-knowledge-tests-{Guid.NewGuid():N}");
+
+        try
+        {
+            var service = await CreateMergedServiceAsync(root);
+
+            var first = await ApiDocsTool.SearchApi(
+                "Widget", service, CancellationToken.None, source: "roslyn-api-docs", limit: 1);
+            using var firstDocument = JsonDocument.Parse(first);
+            Assert.AreEqual(
+                "net10.0", firstDocument.RootElement.GetProperty("effectiveFramework").GetString());
+            // The repository half and the package half of roslyn-api-docs, and nothing else.
+            Assert.AreEqual(2, firstDocument.RootElement.GetProperty("searchedSources").GetArrayLength());
+            var cursor = firstDocument.RootElement.GetProperty("nextPageToken").GetString();
+
+            var failures = new[]
+            {
+                ("invalid_request", await ApiDocsTool.SearchApi(
+                    "Widget", service, CancellationToken.None, source: "unknown")),
+                ("invalid_request", await ApiDocsTool.SearchApi(
+                    "Widget", service, CancellationToken.None,
+                    source: "dotnet-api-docs", framework: "net8.0")),
+                ("invalid_cursor", await ApiDocsTool.SearchApi(
+                    "Widget", service, CancellationToken.None,
+                    source: "dotnet-api-docs", limit: 1, cursor: cursor)),
+                ("invalid_cursor", await ApiDocsTool.SearchApi(
+                    "Widget", service, CancellationToken.None, limit: 1, cursor: cursor)),
+            };
+            foreach (var (expected, response) in failures)
+            {
+                using var document = JsonDocument.Parse(response);
+                Assert.AreEqual(expected, document.RootElement.GetProperty("error").GetString());
+            }
+        }
+        finally
+        {
+            if (Directory.Exists(root))
+                DeleteDirectory(root);
+        }
+    }
+
+    [TestMethod]
+    public void EveryApiToolWhoseDescriptionMentionsSourceAcceptsIt()
+    {
+        var tools = typeof(ApiDocsTool).GetMethods()
+            .Where(method => method.GetCustomAttribute<McpServerToolAttribute>() is not null)
+            .Where(method => Regex.IsMatch(
+                method.GetCustomAttribute<System.ComponentModel.DescriptionAttribute>()!.Description, @"\bsource\b"))
+            .ToArray();
+
+        Assert.IsNotEmpty(tools);
+        foreach (var tool in tools)
+        {
+            Assert.IsTrue(
+                tool.GetParameters().Any(parameter => parameter is { Name: "source", IsOptional: true }),
+                $"{tool.Name} tells callers to pass source but does not accept it.");
         }
     }
 

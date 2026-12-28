@@ -808,7 +808,7 @@ public sealed class ApiDocsQueryServiceTests
                 lookupCase.AvailableFrameworks);
 
             var searchDefault = await service.SearchAsync(
-                "StringDerived", framework: null, limit: 20, cursor: null,
+                "StringDerived", source: null, framework: null, limit: 20, cursor: null,
                 cancellationToken: CancellationToken.None);
             AssertFrameworkCoverage(
                 "net10.0", searchDefault.EffectiveFramework, searchDefault.DefaultFramework,
@@ -816,7 +816,7 @@ public sealed class ApiDocsQueryServiceTests
             Assert.AreEqual("System.StringDerived", searchDefault.Items.Single().Name);
 
             var searchCase = await service.SearchAsync(
-                "LegacyWidget", "NET8.0", limit: 20, cursor: null,
+                "LegacyWidget", source: null, "NET8.0", limit: 20, cursor: null,
                 cancellationToken: CancellationToken.None);
             AssertFrameworkCoverage(
                 "net8.0", searchCase.EffectiveFramework, searchCase.DefaultFramework,
@@ -875,7 +875,9 @@ public sealed class ApiDocsQueryServiceTests
             {
                 () => service.LookupAsync(
                     "Widget", "roslyn-api-docs", "net7.0", 20, null, CancellationToken.None),
-                () => service.SearchAsync("Widget", "net7.0", 20, null, CancellationToken.None),
+                () => service.SearchAsync("Widget", source: null, "net7.0", 20, null, CancellationToken.None),
+                () => service.SearchAsync(
+                    "Widget", "roslyn-api-docs", "net7.0", 20, null, CancellationToken.None),
                 () => service.SearchTextAsync(
                     "widget", "roslyn-api-docs", "net7.0", 20, null, CancellationToken.None),
                 () => service.FindReferencesAsync(
@@ -894,6 +896,8 @@ public sealed class ApiDocsQueryServiceTests
             {
                 () => service.LookupAsync(
                     "Widget", "dotnet-api-docs", "net8.0", 20, null, CancellationToken.None),
+                () => service.SearchAsync(
+                    "Widget", "dotnet-api-docs", "net8.0", 20, null, CancellationToken.None),
                 () => service.SearchTextAsync(
                     "widget", "dotnet-api-docs", "net8.0", 20, null, CancellationToken.None),
                 () => service.FindReferencesAsync(
@@ -907,7 +911,7 @@ public sealed class ApiDocsQueryServiceTests
             }
 
             var allSourceSearch = await service.SearchAsync(
-                "Widget", "net8.0", limit: 100, cursor: null,
+                "Widget", source: null, "net8.0", limit: 100, cursor: null,
                 cancellationToken: CancellationToken.None);
             Assert.IsTrue(allSourceSearch.Items.Any(item => item.Name == "System.Widget"
                 && item.Source is GitProvenance));
@@ -973,7 +977,7 @@ public sealed class ApiDocsQueryServiceTests
             Assert.IsInstanceOfType<NuGetProvenance>(packageOnlyLookup.Matches.Single().Source);
 
             var search = await service.SearchAsync(
-                "Widget", framework: null, limit: 100, cursor: null,
+                "Widget", source: null, framework: null, limit: 100, cursor: null,
                 cancellationToken: CancellationToken.None);
             Assert.HasCount(1, search.Items.Where(item => item.Name == "System.Widget"));
             Assert.IsInstanceOfType<GitProvenance>(
@@ -981,7 +985,7 @@ public sealed class ApiDocsQueryServiceTests
             Assert.IsTrue(search.Items.Any(item => item.Name == "System.WidgetSealAttribute"
                 && item.Source is NuGetProvenance));
             var reversedSearch = await reversed.SearchAsync(
-                "Widget", framework: null, limit: 100, cursor: null,
+                "Widget", source: null, framework: null, limit: 100, cursor: null,
                 cancellationToken: CancellationToken.None);
             CollectionAssert.AreEqual(
                 search.Items.Select(item => item.Name).ToArray(),
@@ -1056,7 +1060,7 @@ public sealed class ApiDocsQueryServiceTests
                     .Select(source => source.PackageId).ToArray());
 
             var first = await reversed.SearchAsync(
-                "Widget", framework: null, limit: 1, cursor: null,
+                "Widget", source: null, framework: null, limit: 1, cursor: null,
                 cancellationToken: CancellationToken.None);
             Assert.IsNotNull(first.NextPageToken);
             var reversedCoverage = first.SearchedSources.Select(source => source.RevisionKey).ToArray();
@@ -1067,7 +1071,7 @@ public sealed class ApiDocsQueryServiceTests
             CollectionAssert.AreEqual(ExpectedCanonicalPackageOrder, forwardOrders.Definitions);
             CollectionAssert.AreEqual(ExpectedCanonicalPackageOrder, forwardOrders.States);
             var forwardFirst = await forward.SearchAsync(
-                "Widget", framework: null, limit: 1, cursor: null,
+                "Widget", source: null, framework: null, limit: 1, cursor: null,
                 cancellationToken: CancellationToken.None);
             CollectionAssert.AreEqual(
                 reversedCoverage,
@@ -1087,7 +1091,7 @@ public sealed class ApiDocsQueryServiceTests
                 forwardLookup.Matches.Single().Members.Select(member => member.Source.RevisionKey).ToArray());
 
             var continued = await forward.SearchAsync(
-                "Widget", framework: null, limit: 1, cursor: first.NextPageToken,
+                "Widget", source: null, framework: null, limit: 1, cursor: first.NextPageToken,
                 cancellationToken: CancellationToken.None);
             Assert.IsNotEmpty(continued.Items);
         }
@@ -1108,7 +1112,7 @@ public sealed class ApiDocsQueryServiceTests
             var service = await CreateMultiPackageServiceAsync(root, disagreeOnFrameworks: true);
 
             var unfiltered = await service.SearchAsync(
-                "Widget", framework: null, limit: 20, cursor: null,
+                "Widget", source: null, framework: null, limit: 20, cursor: null,
                 cancellationToken: CancellationToken.None);
             Assert.IsNull(unfiltered.EffectiveFramework);
             Assert.IsNull(unfiltered.DefaultFramework);
@@ -1116,7 +1120,7 @@ public sealed class ApiDocsQueryServiceTests
             Assert.IsTrue(unfiltered.Items.Any(item => item.Source is NuGetProvenance));
 
             var scopedToOnePackagesFramework = await service.SearchAsync(
-                "Widget", framework: "net10.0", limit: 20, cursor: null,
+                "Widget", source: null, framework: "net10.0", limit: 20, cursor: null,
                 cancellationToken: CancellationToken.None);
             Assert.IsNull(scopedToOnePackagesFramework.EffectiveFramework);
             Assert.IsNull(scopedToOnePackagesFramework.DefaultFramework);
@@ -1139,7 +1143,7 @@ public sealed class ApiDocsQueryServiceTests
             var service = await CreateCrossSourcePackageServiceAsync(root);
 
             var unfiltered = await service.SearchAsync(
-                "Widget", framework: null, limit: 100, cursor: null,
+                "Widget", source: null, framework: null, limit: 100, cursor: null,
                 cancellationToken: CancellationToken.None);
             Assert.IsNull(unfiltered.EffectiveFramework);
             Assert.IsNull(unfiltered.DefaultFramework);
@@ -1173,34 +1177,34 @@ public sealed class ApiDocsQueryServiceTests
         {
             var service = await CreateMergedServiceAsync(root);
             var initial = await service.SearchAsync(
-                "Widget", framework: null, limit: 1, cursor: null,
+                "Widget", source: null, framework: null, limit: 1, cursor: null,
                 cancellationToken: CancellationToken.None);
             Assert.IsNotNull(initial.NextPageToken);
 
             await Assert.ThrowsExactlyAsync<ArgumentException>(() => service.SearchAsync(
-                "Widget", "net8.0", limit: 1, cursor: initial.NextPageToken,
+                "Widget", source: null, "net8.0", limit: 1, cursor: initial.NextPageToken,
                 cancellationToken: CancellationToken.None));
 
             var changedHash = Convert.ToBase64String(Enumerable.Repeat((byte)0x61, 64).ToArray());
             await UpdateMergedPackageRevisionAsync(root, "1.2.3", changedHash);
             await Assert.ThrowsExactlyAsync<ArgumentException>(() => service.SearchAsync(
-                "Widget", framework: null, limit: 1, cursor: initial.NextPageToken,
+                "Widget", source: null, framework: null, limit: 1, cursor: initial.NextPageToken,
                 cancellationToken: CancellationToken.None));
 
             var afterHash = await service.SearchAsync(
-                "Widget", framework: null, limit: 1, cursor: null,
+                "Widget", source: null, framework: null, limit: 1, cursor: null,
                 cancellationToken: CancellationToken.None);
             await UpdateMergedPackageRevisionAsync(root, "1.2.4", changedHash);
             await Assert.ThrowsExactlyAsync<ArgumentException>(() => service.SearchAsync(
-                "Widget", framework: null, limit: 1, cursor: afterHash.NextPageToken,
+                "Widget", source: null, framework: null, limit: 1, cursor: afterHash.NextPageToken,
                 cancellationToken: CancellationToken.None));
 
             var afterVersion = await service.SearchAsync(
-                "Widget", framework: null, limit: 1, cursor: null,
+                "Widget", source: null, framework: null, limit: 1, cursor: null,
                 cancellationToken: CancellationToken.None);
             await UpdateMergedGitRevisionAsync(root);
             await Assert.ThrowsExactlyAsync<ArgumentException>(() => service.SearchAsync(
-                "Widget", framework: null, limit: 1, cursor: afterVersion.NextPageToken,
+                "Widget", source: null, framework: null, limit: 1, cursor: afterVersion.NextPageToken,
                 cancellationToken: CancellationToken.None));
         }
         finally
@@ -1222,7 +1226,7 @@ public sealed class ApiDocsQueryServiceTests
                 "MissingType", source: null, framework: null,
                 limit: 20, cursor: null, cancellationToken: CancellationToken.None);
             var search = await service.SearchAsync(
-                "MissingType", framework: null, limit: 20, cursor: null,
+                "MissingType", source: null, framework: null, limit: 20, cursor: null,
                 cancellationToken: CancellationToken.None);
             var text = await service.SearchTextAsync(
                 "definitely absent prose", source: null, framework: null,
@@ -1239,6 +1243,125 @@ public sealed class ApiDocsQueryServiceTests
             Assert.IsEmpty(search.Items);
             Assert.IsEmpty(text.Hits);
             Assert.IsEmpty(references.Hits);
+        }
+        finally
+        {
+            if (Directory.Exists(root))
+                DeleteDirectory(root);
+        }
+    }
+
+    [TestMethod]
+    public async Task SearchAsyncRestrictsResultsAndFrameworkToTheNamedSource()
+    {
+        var root = Path.Combine(Path.GetTempPath(), $"dotnet-knowledge-tests-{Guid.NewGuid():N}");
+
+        try
+        {
+            var service = await CreateCrossSourcePackageServiceAsync(root);
+
+            // StringDerived is declared by the package sources only, and WidgetKit by
+            // dotnet-api-docs only, so each scope has something of its own to leave out.
+            var package = await service.SearchAsync(
+                "StringDerived", "msbuild-framework", framework: null, limit: 100, cursor: null,
+                cancellationToken: CancellationToken.None);
+            Assert.AreEqual(
+                "Fixture.Independent",
+                ((NuGetProvenance)package.Items.Single().Source).PackageId);
+            Assert.AreEqual(
+                "Fixture.Independent",
+                ((NuGetProvenance)package.SearchedSources.Single()).PackageId);
+            // An unscoped search over the same catalog reports none of these three.
+            AssertFrameworkCoverage(
+                "net10.0", package.EffectiveFramework, package.DefaultFramework,
+                package.AvailableFrameworks);
+
+            var packageMiss = await service.SearchAsync(
+                "WidgetKit", "msbuild-framework", framework: null, limit: 100, cursor: null,
+                cancellationToken: CancellationToken.None);
+            Assert.IsEmpty(packageMiss.Items);
+
+            var repository = await service.SearchAsync(
+                "WidgetKit", "dotnet-api-docs", framework: null, limit: 100, cursor: null,
+                cancellationToken: CancellationToken.None);
+            Assert.AreEqual("System.WidgetKit", repository.Items.Single().Name);
+            Assert.IsInstanceOfType<GitProvenance>(repository.SearchedSources.Single());
+            Assert.IsNull(repository.EffectiveFramework);
+        }
+        finally
+        {
+            if (Directory.Exists(root))
+                DeleteDirectory(root);
+        }
+    }
+
+    [TestMethod]
+    public async Task SearchAsyncNeedsOnlyTheNamedSourceSynchronized()
+    {
+        var root = Path.Combine(Path.GetTempPath(), $"dotnet-knowledge-tests-{Guid.NewGuid():N}");
+
+        try
+        {
+            await CreateOverlappingSourcesServiceAsync(root);
+            var catalog = new SourceCatalog(Path.Combine(root, "sources.json"));
+            var cache = new SourceCache(Path.Combine(root, "partial"));
+            var synchronizer = new SourceSynchronizer(catalog, cache);
+            await synchronizer.SyncAsync("dotnet-api-docs", requestedRef: null, CancellationToken.None);
+            var service = new ApiDocsQueryService(catalog, cache, synchronizer);
+
+            var scoped = await service.SearchAsync(
+                "WidgetKit", "dotnet-api-docs", framework: null, limit: 20, cursor: null,
+                cancellationToken: CancellationToken.None);
+            Assert.AreEqual("System.WidgetKit", scoped.Items.Single().Name);
+
+            var unscoped = await Assert.ThrowsExactlyAsync<SourceNotSyncedException>(() =>
+                service.SearchAsync(
+                    "WidgetKit", source: null, framework: null, limit: 20, cursor: null,
+                    cancellationToken: CancellationToken.None));
+            Assert.AreEqual("roslyn-api-docs", unscoped.SourceName);
+        }
+        finally
+        {
+            if (Directory.Exists(root))
+                DeleteDirectory(root);
+        }
+    }
+
+    [TestMethod]
+    public async Task SearchAsyncBindsTheCursorToTheRequestedSource()
+    {
+        var root = Path.Combine(Path.GetTempPath(), $"dotnet-knowledge-tests-{Guid.NewGuid():N}");
+
+        try
+        {
+            // One configured API source, so a scoped and an unscoped search read the same revisions
+            // and only the cursor's scope can tell the two requests apart.
+            var service = await CreateWidgetServiceAsync(root);
+            var scoped = await service.SearchAsync(
+                "Widget", "dotnet-api-docs", framework: null, limit: 1, cursor: null,
+                cancellationToken: CancellationToken.None);
+            var unscoped = await service.SearchAsync(
+                "Widget", source: null, framework: null, limit: 1, cursor: null,
+                cancellationToken: CancellationToken.None);
+            Assert.IsNotNull(scoped.NextPageToken);
+            Assert.IsNotNull(unscoped.NextPageToken);
+
+            foreach (var (source, cursor) in new[]
+            {
+                ((string?)null, scoped.NextPageToken),
+                ("dotnet-api-docs", unscoped.NextPageToken),
+            })
+            {
+                var error = await Assert.ThrowsExactlyAsync<ArgumentException>(() => service.SearchAsync(
+                    "Widget", source, framework: null, limit: 1, cursor: cursor,
+                    cancellationToken: CancellationToken.None));
+                Assert.AreEqual("cursor", error.ParamName);
+            }
+
+            var continued = await service.SearchAsync(
+                "Widget", "dotnet-api-docs", framework: null, limit: 1, cursor: scoped.NextPageToken,
+                cancellationToken: CancellationToken.None);
+            Assert.AreNotEqual(scoped.Items.Single().Name, continued.Items.Single().Name);
         }
         finally
         {

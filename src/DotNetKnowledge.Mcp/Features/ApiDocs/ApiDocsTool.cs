@@ -151,6 +151,8 @@ public sealed class ApiDocsTool
         "declared in that namespace itself, 1 for one a namespace below, and so on. A namespace " +
         "pattern always returns descendants too, so filter the page on namespaceDepth == 0 when " +
         "you want only what the namespace itself declares. " +
+        "Pass source to restrict the search to one configured source (call list_sources for the " +
+        "current set); only that source then has to be synchronized. " +
         "Returns fully-qualified candidate names only, with provenance and explicit pagination; " +
         "call lookup_api for documentation bodies. This tool matches type names, not members: a " +
         "dotted pattern that matched nothing carries a note pointing at lookup_api for a Type.Member " +
@@ -160,6 +162,7 @@ public sealed class ApiDocsTool
         string pattern,
         ApiDocsQueryService service,
         CancellationToken cancellationToken,
+        string? source = null,
         string? framework = null,
         int? limit = null,
         string? cursor = null)
@@ -168,6 +171,7 @@ public sealed class ApiDocsTool
         {
             var result = await service.SearchAsync(
                 pattern,
+                source,
                 framework,
                 limit ?? 20,
                 cursor,

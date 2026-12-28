@@ -183,10 +183,11 @@ public sealed class ApiDocsQueryService
         int limit,
         string? cursor,
         CancellationToken cancellationToken) =>
-        SearchAsync(pattern, framework: null, limit, cursor, cancellationToken);
+        SearchAsync(pattern, source: null, framework: null, limit, cursor, cancellationToken);
 
     public async Task<ApiSearchResult> SearchAsync(
         string pattern,
+        string? source,
         string? framework,
         int limit,
         string? cursor,
@@ -197,7 +198,7 @@ public sealed class ApiDocsQueryService
             throw new ArgumentOutOfRangeException(nameof(limit), "limit must be between 1 and 100.");
 
         var composition = await ReadComposedAsync(
-            ResolveSourceNames(source: null, framework),
+            ResolveSourceNames(source, framework),
             framework,
             backend => backend.Search(pattern, cancellationToken),
             read => read.Coverage,
@@ -208,9 +209,9 @@ public sealed class ApiDocsQueryService
             .ToArray();
 
         var revisions = composition.SearchedSources
-            .Select(source => source.RevisionKey)
+            .Select(item => item.RevisionKey)
             .ToArray();
-        var scope = RequestScope(pattern, composition.EffectiveFramework);
+        var scope = RequestScope(pattern, source, composition.EffectiveFramework);
         var offset = DecodeCursor(cursor, "search", scope, revisions);
 
         var ordered = ApiSearchRanking.Order(items, pattern);
