@@ -1,14 +1,15 @@
 # Weekly version updates for the action versions pinned in
-# .github/workflows/server-tests.yml and for the NuGet packages of the projects
-# in DotNetKnowledge.slnx, which Dependabot finds from the root directory.
+# .github/workflows/server-tests.yml, for the NuGet packages of the projects in
+# DotNetKnowledge.slnx, and for the MSBuild SDK versions in global.json.
+# Dependabot finds both NuGet sources from the root directory.
 #
 # Actions is disabled for this repository, so nothing verifies these pull
 # requests. Run `dotnet test DotNetKnowledge.slnx` locally on the pull request
 # branch before merging one.
 #
-# Dependabot does not update `Project Sdk="MSTest.Sdk/x"` or `#:package`
-# versions; move those by hand. Security updates are a repository setting, not
-# part of this file. Details: docs/design/ci.md
+# Dependabot does not update `#:package` versions; move those by hand. Security
+# updates are a repository setting, not part of this file. Details:
+# docs/design/ci.md
 version: 2
 updates:
   - package-ecosystem: github-actions

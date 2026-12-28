@@ -102,10 +102,12 @@ NuGet minor and patch updates share one pull request, and each major update gets
 major update needs its own review.
 
 Dependabot reads the projects through `DotNetKnowledge.slnx` and updates their `PackageReference`
-versions. Two kinds of version it leaves alone, so move them by hand:
+versions. It also updates the `msbuild-sdks` versions in the root `global.json`. The `MSTest.Sdk`
+version lives there, and not in the `Sdk` attribute of the test projects, because Dependabot does
+not update a version in that attribute. `global.json` pins no .NET SDK.
 
-- `Project Sdk="MSTest.Sdk/x"` in the test projects.
-- `#:package` directives in file-based programs, such as `scripts/probes/probe-mcp-host.cs`.
+Dependabot leaves `#:package` directives in file-based programs alone, such as those in
+`scripts/probes/probe-mcp-host.cs`, so move them by hand.
 
 Version updates follow the schedule and are not a security channel. Vulnerability alerts and the
 pull requests that fix them are the repository settings **Dependabot alerts** and **Dependabot
