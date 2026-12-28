@@ -252,22 +252,28 @@ internal sealed class RepositoryApiDocsBackend : IApiDocsBackend
         var fullName = RequiredDeclarationName(root, path);
         var typeId = ReadRootDeclarationId(root, fullName);
         RegisterDeclaration(declarations, typeId, root);
-        if (string.Equals(fullName, symbol, StringComparison.Ordinal))
-            yield break;
 
         var baseTypeName = root.Element("Base")?.Element("BaseTypeName")?.Value;
-        if (baseTypeName is not null && ReferencesType(baseTypeName, symbol, out var baseIsExact))
-            yield return Wrap(typeId, new ApiReferenceHit(fullName, ApiReferenceKind.Base, null, baseTypeName, null, baseIsExact, null, provenance));
-        foreach (var interfaceName in root.Element("Interfaces")?.Elements("Interface")
-                     .Select(item => item.Element("InterfaceName")?.Value) ?? [])
+        // The header says what the type is, not what uses it. Its members are uses, except an
+        // enum's constants, which are all recorded as returning the enum.
+        var isOwnType = string.Equals(fullName, symbol, StringComparison.Ordinal);
+        var isOwnEnum = isOwnType && string.Equals(baseTypeName, "System.Enum", StringComparison.Ordinal);
+
+        if (!isOwnType)
         {
-            if (interfaceName is not null && ReferencesType(interfaceName, symbol, out var interfaceIsExact))
-                yield return Wrap(typeId, new ApiReferenceHit(fullName, ApiReferenceKind.Interface, null, interfaceName, null, interfaceIsExact, null, provenance));
+            if (baseTypeName is not null && ReferencesType(baseTypeName, symbol, out var baseIsExact))
+                yield return Wrap(typeId, new ApiReferenceHit(fullName, ApiReferenceKind.Base, null, baseTypeName, null, baseIsExact, null, provenance));
+            foreach (var interfaceName in root.Element("Interfaces")?.Elements("Interface")
+                         .Select(item => item.Element("InterfaceName")?.Value) ?? [])
+            {
+                if (interfaceName is not null && ReferencesType(interfaceName, symbol, out var interfaceIsExact))
+                    yield return Wrap(typeId, new ApiReferenceHit(fullName, ApiReferenceKind.Interface, null, interfaceName, null, interfaceIsExact, null, provenance));
+            }
+            foreach (var hit in ReadConstraintHits(root, symbol, typeId, fullName, null, provenance))
+                yield return hit;
+            foreach (var hit in ReadAttributeHits(root, attributes, typeId, fullName, null, provenance))
+                yield return hit;
         }
-        foreach (var hit in ReadConstraintHits(root, symbol, typeId, fullName, null, provenance))
-            yield return hit;
-        foreach (var hit in ReadAttributeHits(root, attributes, typeId, fullName, null, provenance))
-            yield return hit;
 
         foreach (var member in root.Descendants("Member"))
         {
@@ -283,7 +289,7 @@ internal sealed class RepositoryApiDocsBackend : IApiDocsBackend
             foreach (var hit in ReadAttributeHits(member, attributes, memberId, memberSymbol, signature, provenance))
                 yield return hit;
             var returnType = member.Element("ReturnValue")?.Element("ReturnType")?.Value;
-            if (returnType is not null && ReferencesType(returnType, symbol, out var returnIsExact))
+            if (!isOwnEnum && returnType is not null && ReferencesType(returnType, symbol, out var returnIsExact))
                 yield return Wrap(memberId, new ApiReferenceHit(memberSymbol, ApiReferenceKind.Return, null, returnType, null, returnIsExact, signature, provenance));
             foreach (var parameter in member.Element("Parameters")?.Elements("Parameter") ?? [])
             {

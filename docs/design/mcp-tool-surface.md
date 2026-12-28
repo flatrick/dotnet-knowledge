@@ -146,6 +146,8 @@ find_api_references(symbol, kind?, exact?, source?, framework?, limit?,
       naming an expression parameterized by it; omit for both
     → declarations that use the type structurally, matched inside
       compound expressions: string[], out string, IEnumerable<string>
+    → the type's own members count; its own header and, for an enum, its
+      own constants do not
     → hits: owning symbol, kind, parameterName, the type expression as
       declared, isExact, and the C# signature
     → an "attribute" hit's typeExpression is the whole application text
@@ -404,6 +406,15 @@ true when the declaration names the type itself, false when it names an expressi
 it — and `exact` filters on it, because "what derives from `Stream`" and "what has a base
 parameterized by `Stream`" are different questions. `typeExpression` still carries the expression as
 declared, so a caller can see *how* it was parameterized.
+
+**A type's own members are uses of it; its own header is not.** `MSBuildWorkspace` is returned only
+by its own static `Create` overloads, so leaving them out would answer "nothing returns this". The
+header — base, interfaces, constraints and attributes — says what the type is, as in
+`IEquatable<Self>`, not what uses it. An enum's constants are left out too: both backends record each
+one as returning the enum, so an enum would be buried under its own values.
+The tool description states both exclusions. The header is recognized by the declared full name, so a
+generic type asked for without its type arguments (`System.Numerics.Vector`) still reports the
+header of `Vector<T>`.
 
 **Totals cover the whole result set, before `kind` narrows it.** A widely-used type has tens of
 thousands of references, and paginating them twenty at a time is a way of not saying so; a caller

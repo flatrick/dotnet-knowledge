@@ -210,6 +210,95 @@ internal static class ApiDocsFixture
         """;
 
     /// <summary>
+    /// A type that names itself at every place a reference can sit, in its header and in its
+    /// members. The package corpus declares the same type, so the two backends can be compared.
+    /// </summary>
+    public const string NodeXml = """
+        <Type Name="Node" FullName="Fixtures.Node">
+          <TypeSignature Language="DocId" Value="T:Fixtures.Node" />
+          <Base>
+            <BaseTypeName>Fixtures.NodeBase&lt;Fixtures.Node&gt;</BaseTypeName>
+          </Base>
+          <Interfaces>
+            <Interface>
+              <InterfaceName>System.IEquatable&lt;Fixtures.Node&gt;</InterfaceName>
+            </Interface>
+          </Interfaces>
+          <Attributes>
+            <Attribute>
+              <AttributeName Language="C#">[Fixtures.Link(typeof(Fixtures.Node))]</AttributeName>
+            </Attribute>
+          </Attributes>
+          <Members>
+            <Member MemberName="Attach&lt;TNode&gt;">
+              <MemberSignature Language="C#" Value="public static Fixtures.Node Attach&lt;TNode&gt;(Fixtures.Node parent) where TNode : Fixtures.Node;" />
+              <MemberSignature Language="DocId" Value="M:Fixtures.Node.Attach``1(Fixtures.Node)" />
+              <TypeParameters>
+                <TypeParameter Name="TNode">
+                  <Constraints>
+                    <BaseTypeName>Fixtures.Node</BaseTypeName>
+                  </Constraints>
+                </TypeParameter>
+              </TypeParameters>
+              <Attributes>
+                <Attribute>
+                  <AttributeName Language="C#">[Fixtures.Link(typeof(Fixtures.Node))]</AttributeName>
+                </Attribute>
+                <Attribute>
+                  <AttributeName Language="C#">[Fixtures.Node]</AttributeName>
+                </Attribute>
+              </Attributes>
+              <Parameters><Parameter Name="parent" Type="Fixtures.Node" /></Parameters>
+              <ReturnValue><ReturnType>Fixtures.Node</ReturnType></ReturnValue>
+            </Member>
+          </Members>
+        </Type>
+        """;
+
+    /// <summary>
+    /// Makes <c>[Fixtures.Node]</c> an application of this attribute, not of the class.
+    /// </summary>
+    public const string NodeAttributeXml = """
+        <Type Name="NodeAttribute" FullName="Fixtures.NodeAttribute">
+          <TypeSignature Language="DocId" Value="T:Fixtures.NodeAttribute" />
+          <Base>
+            <BaseTypeName>System.Attribute</BaseTypeName>
+          </Base>
+        </Type>
+        """;
+
+    /// <summary>An enum, whose constants are recorded as returning the enum itself.</summary>
+    public const string NodeKindXml = """
+        <Type Name="NodeKind" FullName="Fixtures.NodeKind">
+          <TypeSignature Language="DocId" Value="T:Fixtures.NodeKind" />
+          <Base>
+            <BaseTypeName>System.Enum</BaseTypeName>
+          </Base>
+          <Members>
+            <Member MemberName="Leaf">
+              <MemberSignature Language="C#" Value="Leaf" />
+              <MemberSignature Language="DocId" Value="F:Fixtures.NodeKind.Leaf" />
+              <ReturnValue><ReturnType>Fixtures.NodeKind</ReturnType></ReturnValue>
+            </Member>
+          </Members>
+        </Type>
+        """;
+
+    /// <summary>The use of <c>Fixtures.NodeKind</c> outside the enum itself.</summary>
+    public const string NodeInfoXml = """
+        <Type Name="NodeInfo" FullName="Fixtures.NodeInfo">
+          <TypeSignature Language="DocId" Value="T:Fixtures.NodeInfo" />
+          <Members>
+            <Member MemberName="Kind">
+              <MemberSignature Language="C#" Value="public Fixtures.NodeKind Kind { get; }" />
+              <MemberSignature Language="DocId" Value="P:Fixtures.NodeInfo.Kind" />
+              <ReturnValue><ReturnType>Fixtures.NodeKind</ReturnType></ReturnValue>
+            </Member>
+          </Members>
+        </Type>
+        """;
+
+    /// <summary>
     /// A type one namespace below <c>System</c>, so a pattern naming <c>System</c> has both a
     /// direct member and a descendant to tell apart. Its name shares no substring with the types
     /// in <c>System</c>, and <c>System.Widgets</c> is a whole segment that <c>Widget</c> must not
@@ -709,6 +798,57 @@ internal static class ApiDocsFixture
                         "public void Apply(System.WidgetTrait trait);",
                         [new ApiTypeUse("trait", "System.WidgetTrait", ["System.WidgetTrait"])],
                         null, [], [], EmptyPackageDocumentation()),
+                ]),
+            new ApiCorpusType(
+                "T:Fixtures.Node", "Node", "Fixtures.Node",
+                new ApiTypeUse(
+                    null, "Fixtures.NodeBase<Fixtures.Node>", ["Fixtures.Node", "Fixtures.NodeBase"]),
+                [new ApiTypeUse(
+                    null, "System.IEquatable<Fixtures.Node>", ["Fixtures.Node", "System.IEquatable"])],
+                [],
+                [new ApiAttributeUse(
+                    "[Fixtures.Link(typeof(Fixtures.Node))]", "Fixtures.LinkAttribute", ["Fixtures.Node"])],
+                EmptyPackageDocumentation(),
+                [
+                    new ApiCorpusMember(
+                        "M:Fixtures.Node.Attach``1(Fixtures.Node)",
+                        "Attach<TNode>",
+                        "method",
+                        "public static Fixtures.Node Attach<TNode>(Fixtures.Node parent) where TNode : Fixtures.Node;",
+                        [new ApiTypeUse("parent", "Fixtures.Node", ["Fixtures.Node"])],
+                        new ApiTypeUse(null, "Fixtures.Node", ["Fixtures.Node"]),
+                        [new ApiTypeUse("TNode", "Fixtures.Node", ["Fixtures.Node"])],
+                        [
+                            new ApiAttributeUse(
+                                "[Fixtures.Link(typeof(Fixtures.Node))]", "Fixtures.LinkAttribute", ["Fixtures.Node"]),
+                            new ApiAttributeUse("[Fixtures.Node]", "Fixtures.NodeAttribute", []),
+                        ],
+                        EmptyPackageDocumentation()),
+                ]),
+            new ApiCorpusType(
+                "T:Fixtures.NodeAttribute", "NodeAttribute", "Fixtures.NodeAttribute",
+                new ApiTypeUse(null, "System.Attribute", ["System.Attribute"]),
+                [], [], [], EmptyPackageDocumentation(), []),
+            new ApiCorpusType(
+                "T:Fixtures.NodeKind", "NodeKind", "Fixtures.NodeKind",
+                new ApiTypeUse(null, "System.Enum", ["System.Enum"]),
+                [], [], [], EmptyPackageDocumentation(),
+                [
+                    new ApiCorpusMember(
+                        "F:Fixtures.NodeKind.Leaf", "Leaf", "field",
+                        "public const Fixtures.NodeKind Leaf;", [],
+                        new ApiTypeUse(null, "Fixtures.NodeKind", ["Fixtures.NodeKind"]),
+                        [], [], EmptyPackageDocumentation()),
+                ]),
+            new ApiCorpusType(
+                "T:Fixtures.NodeInfo", "NodeInfo", "Fixtures.NodeInfo", null,
+                [], [], [], EmptyPackageDocumentation(),
+                [
+                    new ApiCorpusMember(
+                        "P:Fixtures.NodeInfo.Kind", "Kind", "property",
+                        "public Fixtures.NodeKind Kind { get; }", [],
+                        new ApiTypeUse(null, "Fixtures.NodeKind", ["Fixtures.NodeKind"]),
+                        [], [], EmptyPackageDocumentation()),
                 ]),
         ], []);
     }

@@ -10,6 +10,13 @@ public sealed class PackageApiDocsBackendTests
     private static readonly string[] ExpectedResolvedTypes = ["System.Widget"];
     private static readonly string[] ExpectedFrameworks = ["net10.0", "net8.0"];
     private static readonly string[] SkippedPropertyNames = ["Alpha", "Beta", "Gamma"];
+    private static readonly string[] ExpectedOwnMemberHits =
+    [
+        "M:Fixtures.Node.Attach``1(Fixtures.Node) constraint Fixtures.Node",
+        "M:Fixtures.Node.Attach``1(Fixtures.Node) attribute [Fixtures.Link(typeof(Fixtures.Node))]",
+        "M:Fixtures.Node.Attach``1(Fixtures.Node) return Fixtures.Node",
+        "M:Fixtures.Node.Attach``1(Fixtures.Node) parameter Fixtures.Node",
+    ];
 
     private string _root = null!;
 
@@ -561,6 +568,54 @@ public sealed class PackageApiDocsBackendTests
             "int*",
             pointer.Single(item => item.Kind == ApiReferenceKind.Parameter).TypeExpression);
         Assert.IsFalse(pointer.Single(item => item.Kind == ApiReferenceKind.Parameter).IsExact);
+    }
+
+    [TestMethod]
+    public async Task PackageFindReferencesSearchesTheTypesOwnMembersButNotItsHeader() =>
+        AssertOwnMembersAreSearched(await ApiDocsFixture.CreatePackageBackendAsync(_root));
+
+    [TestMethod]
+    public async Task RepositoryFindReferencesSearchesTheTypesOwnMembersButNotItsHeader() =>
+        AssertOwnMembersAreSearched(await CreateNodeRepositoryBackendAsync());
+
+    [TestMethod]
+    public async Task PackageFindReferencesLeavesOutAnEnumsOwnConstants() =>
+        AssertOwnConstantsAreLeftOut(await ApiDocsFixture.CreatePackageBackendAsync(_root));
+
+    [TestMethod]
+    public async Task RepositoryFindReferencesLeavesOutAnEnumsOwnConstants() =>
+        AssertOwnConstantsAreLeftOut(await CreateNodeRepositoryBackendAsync());
+
+    private Task<RepositoryApiDocsBackend> CreateNodeRepositoryBackendAsync() =>
+        ApiDocsFixture.CreateRepositoryBackendAsync(
+            _root,
+            [
+                ("xml/Fixtures/Node.xml", ApiDocsFixture.NodeXml),
+                ("xml/Fixtures/NodeAttribute.xml", ApiDocsFixture.NodeAttributeXml),
+                ("xml/Fixtures/NodeKind.xml", ApiDocsFixture.NodeKindXml),
+                ("xml/Fixtures/NodeInfo.xml", ApiDocsFixture.NodeInfoXml),
+            ]);
+
+    private static void AssertOwnMembersAreSearched(IApiDocsBackend backend)
+    {
+        var read = backend.FindReferences("Fixtures.Node", CancellationToken.None);
+
+        // Both backends must give exactly these. A hit from the header would carry T:Fixtures.Node.
+        CollectionAssert.AreEquivalent(
+            ExpectedOwnMemberHits,
+            read.Items.Select(item => $"{item.DeclarationId} {item.Kind} {item.TypeExpression}").ToArray());
+
+        // An own member decorated with the sibling attribute is counted like any other member.
+        Assert.AreEqual("Fixtures.NodeAttribute", read.SiblingType);
+        Assert.AreEqual(1, read.SiblingApplications);
+    }
+
+    private static void AssertOwnConstantsAreLeftOut(IApiDocsBackend backend)
+    {
+        // Every constant is recorded as returning its enum, so they would bury the real uses.
+        var hit = backend.FindReferences("Fixtures.NodeKind", CancellationToken.None).Items.Single();
+        Assert.AreEqual("P:Fixtures.NodeInfo.Kind", hit.DeclarationId);
+        Assert.AreEqual(ApiReferenceKind.Return, hit.Kind);
     }
 
     [TestMethod]

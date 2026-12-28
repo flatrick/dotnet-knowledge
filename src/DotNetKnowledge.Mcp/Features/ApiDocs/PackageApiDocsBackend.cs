@@ -201,31 +201,37 @@ internal sealed class PackageApiDocsBackend : IApiDocsBackend
         foreach (var type in OrderedTypes())
         {
             cancellationToken.ThrowIfCancellationRequested();
-            if (string.Equals(type.FullName, symbol, StringComparison.Ordinal))
-                continue;
+            // The header says what the type is, not what uses it. Its members are uses, except an
+            // enum's constants, which are all recorded as returning the enum.
+            var isOwnType = string.Equals(type.FullName, symbol, StringComparison.Ordinal);
+            var isOwnEnum = isOwnType
+                && string.Equals(type.BaseType?.TypeExpression, "System.Enum", StringComparison.Ordinal);
 
-            if (type.BaseType is not null
-                && ReferencesTypeUse(type.BaseType, symbol, out var baseIsExact))
+            if (!isOwnType)
             {
-                hits.Add(Wrap(type.EcmaId, new ApiReferenceHit(
-                    type.FullName, ApiReferenceKind.Base, null, type.BaseType.TypeExpression, null,
-                    baseIsExact, null, _provenance)));
-            }
-            foreach (var interfaceUse in type.Interfaces.OrderBy(
-                         item => item.TypeExpression, StringComparer.Ordinal))
-            {
-                if (ReferencesTypeUse(interfaceUse, symbol, out var interfaceIsExact))
+                if (type.BaseType is not null
+                    && ReferencesTypeUse(type.BaseType, symbol, out var baseIsExact))
                 {
                     hits.Add(Wrap(type.EcmaId, new ApiReferenceHit(
-                        type.FullName, ApiReferenceKind.Interface, null, interfaceUse.TypeExpression, null,
-                        interfaceIsExact, null, _provenance)));
+                        type.FullName, ApiReferenceKind.Base, null, type.BaseType.TypeExpression, null,
+                        baseIsExact, null, _provenance)));
                 }
+                foreach (var interfaceUse in type.Interfaces.OrderBy(
+                             item => item.TypeExpression, StringComparer.Ordinal))
+                {
+                    if (ReferencesTypeUse(interfaceUse, symbol, out var interfaceIsExact))
+                    {
+                        hits.Add(Wrap(type.EcmaId, new ApiReferenceHit(
+                            type.FullName, ApiReferenceKind.Interface, null, interfaceUse.TypeExpression, null,
+                            interfaceIsExact, null, _provenance)));
+                    }
+                }
+                AddTypeUseHits(
+                    hits, type.Constraints, symbol, type.EcmaId, type.FullName, ApiReferenceKind.Constraint, null);
+                AddAttributeHits(
+                    hits, type.Attributes, symbol, siblingType, type.EcmaId, type.FullName, null,
+                    ref siblingApplications);
             }
-            AddTypeUseHits(
-                hits, type.Constraints, symbol, type.EcmaId, type.FullName, ApiReferenceKind.Constraint, null);
-            AddAttributeHits(
-                hits, type.Attributes, symbol, siblingType, type.EcmaId, type.FullName, null,
-                ref siblingApplications);
 
             foreach (var member in type.Members
                          .OrderBy(item => item.Name, StringComparer.Ordinal)
@@ -239,7 +245,8 @@ internal sealed class PackageApiDocsBackend : IApiDocsBackend
                 AddAttributeHits(
                     hits, member.Attributes, symbol, siblingType, member.EcmaId, memberSymbol, member.Signature,
                     ref siblingApplications);
-                if (member.ReturnType is not null
+                if (!isOwnEnum
+                    && member.ReturnType is not null
                     && ReferencesTypeUse(member.ReturnType, symbol, out var returnIsExact))
                 {
                     hits.Add(Wrap(member.EcmaId, new ApiReferenceHit(

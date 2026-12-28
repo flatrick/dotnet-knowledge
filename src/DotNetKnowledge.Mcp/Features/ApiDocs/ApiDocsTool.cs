@@ -326,6 +326,8 @@ public sealed class ApiDocsTool
         "types deriving from it, types implementing it, type parameters constrained to it, and " +
         "declarations decorated with it. The inverse of lookup_api, which says " +
         "what a type offers rather than what uses it. Pass a fully-qualified type name. " +
+        "The type's own members count; its own header (base, interfaces, constraints, " +
+        "attributes) and an enum's own constants do not. " +
         "Matches the type inside a compound signature too, so System.String finds string[], " +
         "out string and IEnumerable<string>. Each hit reports kind - \"parameter\", \"return\", " +
         "\"base\", \"interface\", \"constraint\" or \"attribute\" - plus the owning symbol, the " +

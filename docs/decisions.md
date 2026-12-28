@@ -24,6 +24,15 @@ and the entry links there.
 
 ---
 
+### 2026-12-28 · A type's own members count as references to it
+
+`find_api_references` searches the queried type's own members in both backends. Rejected: skipping
+the whole declaration, which reported that nothing returns `MSBuildWorkspace`; and including the
+header, because `IEquatable<Self>` says what a type is, not what uses it. An enum's own constants stay
+out, since each is recorded as returning the enum. The tool description states both exclusions.
+
+---
+
 ### 2026-12-28 · A package without the requested framework is left out and named, not an error
 
 The API tools answer from the packages that have the framework and list the others in

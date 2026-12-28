@@ -184,6 +184,35 @@ public sealed class ApiDocsToolTests
     }
 
     [TestMethod]
+    public async Task FindApiReferencesReturnsATypesOwnFactoryOnceAcrossBothBackends()
+    {
+        var root = Path.Combine(Path.GetTempPath(), $"dotnet-knowledge-tests-{Guid.NewGuid():N}");
+
+        try
+        {
+            var service = await CreateMergedServiceAsync(root);
+
+            // The repository and the package both declare System.Widget.Create, which returns Widget.
+            var json = await ApiDocsTool.FindApiReferences(
+                "System.Widget",
+                service,
+                CancellationToken.None,
+                source: "roslyn-api-docs");
+
+            using var document = JsonDocument.Parse(json);
+            var hit = document.RootElement.GetProperty("hits").EnumerateArray().Single();
+            Assert.AreEqual("System.Widget.Create", hit.GetProperty("symbol").GetString());
+            Assert.AreEqual(ApiReferenceKind.Return, hit.GetProperty("kind").GetString());
+            Assert.AreEqual(1, document.RootElement.GetProperty("totals").GetProperty("return").GetInt32());
+        }
+        finally
+        {
+            if (Directory.Exists(root))
+                DeleteDirectory(root);
+        }
+    }
+
+    [TestMethod]
     public async Task FindApiReferencesCarriesTheResolvedAttributeTypeAndNamesAnExcludedSibling()
     {
         var root = Path.Combine(Path.GetTempPath(), $"dotnet-knowledge-tests-{Guid.NewGuid():N}");
