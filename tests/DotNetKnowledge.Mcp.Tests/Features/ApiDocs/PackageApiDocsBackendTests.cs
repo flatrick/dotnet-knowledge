@@ -447,11 +447,84 @@ public sealed class PackageApiDocsBackendTests
                 </Type>
                 """)]);
 
-        Assert.ThrowsExactly<InvalidDataException>(() =>
+        // Files are read in parallel, so either of the two can be the one that finds the duplicate.
+        var acrossFiles = Assert.ThrowsExactly<InvalidDataException>(() =>
             duplicateNamespaces.SearchText("identity needle", CancellationToken.None));
-        Assert.ThrowsExactly<InvalidDataException>(() =>
+        StringAssert.Contains(acrossFiles.Message, "'N:System.Example' is duplicated");
+        StringAssert.Contains(acrossFiles.Message, "'ns-System.Example.xml'");
+        StringAssert.Contains(acrossFiles.Message, "'Other/ns-System.Example.xml'");
+        var withinFile = Assert.ThrowsExactly<InvalidDataException>(() =>
             duplicateMembers.SearchText("identity needle", CancellationToken.None));
+        StringAssert.Contains(withinFile.Message, "'M:System.Broken.Shared' is duplicated");
+        StringAssert.Contains(withinFile.Message, "'System/Broken.xml'");
     }
+
+    [TestMethod]
+    public async Task RepositoryTextSearchSkipsTheUnnamedNamespacePlaceholder()
+    {
+        var backend = await CreatePlaceholderBackendAsync();
+
+        var hit = backend.SearchText("System.Uri", CancellationToken.None).Hits.Single();
+
+        Assert.AreEqual("T:System.Link", hit.DeclarationId);
+    }
+
+    [TestMethod]
+    public async Task RepositoryReferenceSearchSkipsTheUnnamedNamespacePlaceholder()
+    {
+        var backend = await CreatePlaceholderBackendAsync();
+
+        var hit = backend.FindReferences("System.Uri", CancellationToken.None).Items.Single();
+
+        Assert.AreEqual("T:System.Link", hit.DeclarationId);
+    }
+
+    [TestMethod]
+    [DataRow("<Namespace><Docs><summary>System.Uri</summary></Docs></Namespace>", "has no canonical name")]
+    [DataRow("<Namespace Name=\" \"><Docs><summary>System.Uri</summary></Docs></Namespace>", "has no canonical name")]
+    [DataRow("<Type Name=\"\"><Docs><summary>System.Uri</summary></Docs></Type>", "has no canonical name")]
+    [DataRow("<Type FullName=\"System.Bad\"><Docs><summary>System.Uri</summary></Docs></Type>", "has no unique canonical T: DocId")]
+    public async Task RepositorySearchesNameTheFileAndTheFaultOfAnInvalidDocument(string document, string fault)
+    {
+        var backend = await ApiDocsFixture.CreateRepositoryBackendAsync(
+            _root, [("xml/System/Bad.xml", document)]);
+
+        var messages = new[]
+        {
+            Assert.ThrowsExactly<InvalidDataException>(() =>
+                backend.SearchText("System.Uri", CancellationToken.None)).Message,
+            Assert.ThrowsExactly<InvalidDataException>(() =>
+                backend.FindReferences("System.Uri", CancellationToken.None)).Message,
+        };
+
+        foreach (var message in messages)
+        {
+            StringAssert.Contains(message, "dotnet-api-docs file 'System/Bad.xml'");
+            StringAssert.Contains(message, fault);
+            Assert.IsFalse(message.Contains("duplicate", StringComparison.Ordinal), message);
+            Assert.IsFalse(message.Contains(Path.GetFileName(_root), StringComparison.Ordinal), message);
+        }
+    }
+
+    // The real placeholder says only "To be added."; here it holds the searched name, so that both
+    // searches open it.
+    private Task<RepositoryApiDocsBackend> CreatePlaceholderBackendAsync() =>
+        ApiDocsFixture.CreateRepositoryBackendAsync(
+            _root,
+            [
+                ("xml/ns-.xml", """
+                    <Namespace Name="">
+                      <Docs><summary>System.Uri</summary></Docs>
+                    </Namespace>
+                    """),
+                ("xml/System/Link.xml", """
+                    <Type Name="Link" FullName="System.Link">
+                      <TypeSignature Language="DocId" Value="T:System.Link" />
+                      <Base><BaseTypeName>System.Uri</BaseTypeName></Base>
+                      <Docs><summary>Wraps System.Uri.</summary></Docs>
+                    </Type>
+                    """),
+            ]);
 
     [TestMethod]
     public async Task SearchClassifiesTypeNamespaceAndFullNameMatchesForTheSelectedCorpus()

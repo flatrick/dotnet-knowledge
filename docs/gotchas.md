@@ -24,6 +24,15 @@ needs more.
 
 ---
 
+### 2026-12-28 · Both API-docs repositories ship a namespace document with an empty name · codebase
+
+`ns-.xml` at each docs root is a `Namespace` whose `Name` is present and empty. The searches open a
+file only when its raw XML, tags included, contains the query's longest word, so one invalid document
+fails `summary` or `namespace` and leaves most queries working. The searches skip this one shape and
+no other; `RepositoryApiDocsBackend` still reports a missing name, or an unnamed type, as a fault.
+
+---
+
 ### 2026-12-28 · Git for Windows ignores the Windows `LongPathsEnabled` setting · environment
 
 Git refuses a full path of 260 characters or more unless its own `core.longpaths` is set, even where

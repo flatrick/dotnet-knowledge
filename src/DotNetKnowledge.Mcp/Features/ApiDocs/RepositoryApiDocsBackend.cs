@@ -15,6 +15,7 @@ internal sealed class RepositoryApiDocsBackend : IApiDocsBackend
             ["roslyn-api-docs"] = ["dotnet", "xml"],
         };
 
+    private readonly string _sourceName;
     private readonly string _docsRoot;
     private readonly GitProvenance _provenance;
     private readonly ApiQueryCoverage _coverage;
@@ -23,6 +24,7 @@ internal sealed class RepositoryApiDocsBackend : IApiDocsBackend
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(sourceName);
         ArgumentNullException.ThrowIfNull(snapshot);
+        _sourceName = sourceName;
         _docsRoot = ResolveDocsRoot(sourceName, snapshot.RepositoryDirectory);
         _provenance = ToProvenance(snapshot.Definition, snapshot.State);
         _coverage = new ApiQueryCoverage([_provenance], null, null, null);
@@ -37,7 +39,7 @@ internal sealed class RepositoryApiDocsBackend : IApiDocsBackend
         cancellationToken.ThrowIfCancellationRequested();
         var (files, memberName) = ResolveSymbol(_docsRoot, symbol);
         var documented = files
-            .Select(file => ReadType(file, memberName, _provenance))
+            .Select(file => ReadFile(file, _ => ReadType(file, memberName, _provenance)))
             .ToArray();
         RejectDuplicateDeclarationIds(
             documented.Select(type => type.DeclarationId), "type");
@@ -78,7 +80,7 @@ internal sealed class RepositoryApiDocsBackend : IApiDocsBackend
         var prefilter = LongestToken(query);
         var files = Directory.EnumerateFiles(_docsRoot, "*.xml", SearchOption.AllDirectories);
         var hits = new System.Collections.Concurrent.ConcurrentBag<ApiTextHitRead>();
-        var declarations = new System.Collections.Concurrent.ConcurrentDictionary<string, object>(
+        var declarations = new System.Collections.Concurrent.ConcurrentDictionary<string, string>(
             StringComparer.Ordinal);
         try
         {
@@ -99,15 +101,17 @@ internal sealed class RepositoryApiDocsBackend : IApiDocsBackend
 
                     if (!text.Contains(prefilter, StringComparison.OrdinalIgnoreCase))
                         return;
-                    foreach (var hit in ReadTextHits(file, text, query, _provenance, declarations))
+                    foreach (var hit in ReadFile(file, name =>
+                                 ReadTextHits(name, text, query, _provenance, declarations).ToArray()))
+                    {
                         hits.Add(hit);
+                    }
                 });
         }
         catch (AggregateException exception) when (
             exception.Flatten().InnerExceptions.All(item => item is InvalidDataException))
         {
-            throw new InvalidDataException(
-                "Repository declarations contain duplicate canonical IDs.", exception);
+            throw FirstFault(exception);
         }
         return new ApiTextRead(hits.ToArray(), _coverage);
     }
@@ -118,7 +122,7 @@ internal sealed class RepositoryApiDocsBackend : IApiDocsBackend
         var shortForm = AttributeResolution.ShortForm(symbol);
         var files = Directory.EnumerateFiles(_docsRoot, "*.xml", SearchOption.AllDirectories);
         var hits = new System.Collections.Concurrent.ConcurrentBag<ApiReferenceHitRead>();
-        var declarations = new System.Collections.Concurrent.ConcurrentDictionary<string, object>(
+        var declarations = new System.Collections.Concurrent.ConcurrentDictionary<string, string>(
             StringComparer.Ordinal);
         try
         {
@@ -143,20 +147,47 @@ internal sealed class RepositoryApiDocsBackend : IApiDocsBackend
                         return;
                     }
 
-                    foreach (var hit in ReadReferenceHits(
-                                 file, text, attributes, _provenance, declarations))
+                    foreach (var hit in ReadFile(file, name =>
+                                 ReadReferenceHits(name, text, attributes, _provenance, declarations).ToArray()))
+                    {
                         hits.Add(hit);
+                    }
                 });
         }
         catch (AggregateException exception) when (
             exception.Flatten().InnerExceptions.All(item => item is InvalidDataException))
         {
-            throw new InvalidDataException(
-                "Repository declarations contain duplicate canonical IDs.", exception);
+            throw FirstFault(exception);
         }
         return new ApiReferenceRead(
             hits.ToArray(), attributes.SiblingType, attributes.SiblingApplications, _coverage);
     }
+
+    /// <summary>
+    /// Runs a read of one document and names that document in any fault it reports: the path below
+    /// the docs root, because the absolute one is a detail of this machine's cache.
+    /// </summary>
+    private T ReadFile<T>(string file, Func<string, T> read)
+    {
+        var name = Path.GetRelativePath(_docsRoot, file).Replace('\\', '/');
+        try
+        {
+            return read(name);
+        }
+        catch (InvalidDataException exception)
+        {
+            throw new InvalidDataException(
+                $"{_sourceName} file '{name}' is invalid: {exception.Message}", exception);
+        }
+    }
+
+    private static InvalidDataException FirstFault(AggregateException exception) =>
+        new(
+            exception.Flatten().InnerExceptions
+                .Select(item => item.Message)
+                .Order(StringComparer.Ordinal)
+                .First(),
+            exception);
 
     private static string LongestToken(string query)
     {
@@ -165,11 +196,11 @@ internal sealed class RepositoryApiDocsBackend : IApiDocsBackend
     }
 
     private static IEnumerable<ApiTextHitRead> ReadTextHits(
-        string path,
+        string file,
         string text,
         string query,
         ApiProvenance provenance,
-        System.Collections.Concurrent.ConcurrentDictionary<string, object> declarations)
+        System.Collections.Concurrent.ConcurrentDictionary<string, string> declarations)
     {
         XElement? root;
         try
@@ -183,11 +214,11 @@ internal sealed class RepositoryApiDocsBackend : IApiDocsBackend
 
         if (root is null)
             yield break;
-        if (root.Name.LocalName is not ("Type" or "Namespace"))
+        if (root.Name.LocalName is not ("Type" or "Namespace") || IsUnnamedNamespacePlaceholder(root))
             yield break;
-        var fullName = RequiredDeclarationName(root, path);
+        var fullName = RequiredDeclarationName(root);
         var typeId = ReadRootDeclarationId(root, fullName);
-        RegisterDeclaration(declarations, typeId, root);
+        RegisterDeclaration(declarations, typeId, file);
         foreach (var hit in MatchDocs(root.Element("Docs"), typeId, fullName, query, provenance))
             yield return hit;
         foreach (var member in root.Descendants("Member"))
@@ -195,7 +226,7 @@ internal sealed class RepositoryApiDocsBackend : IApiDocsBackend
             var memberName = member.Attribute("MemberName")?.Value;
             var symbol = memberName is null ? fullName : $"{fullName}.{memberName}";
             var declarationId = ReadMemberDeclarationId(member, typeId);
-            RegisterDeclaration(declarations, declarationId, member);
+            RegisterDeclaration(declarations, declarationId, file);
             foreach (var hit in MatchDocs(member.Element("Docs"), declarationId, symbol, query, provenance))
                 yield return hit;
         }
@@ -229,11 +260,11 @@ internal sealed class RepositoryApiDocsBackend : IApiDocsBackend
     }
 
     private static IEnumerable<ApiReferenceHitRead> ReadReferenceHits(
-        string path,
+        string file,
         string text,
         AttributeResolution attributes,
         ApiProvenance provenance,
-        System.Collections.Concurrent.ConcurrentDictionary<string, object> declarations)
+        System.Collections.Concurrent.ConcurrentDictionary<string, string> declarations)
     {
         var symbol = attributes.Symbol;
         XElement? root;
@@ -247,11 +278,11 @@ internal sealed class RepositoryApiDocsBackend : IApiDocsBackend
         }
         if (root is null)
             yield break;
-        if (root.Name.LocalName is not ("Type" or "Namespace"))
+        if (root.Name.LocalName is not ("Type" or "Namespace") || IsUnnamedNamespacePlaceholder(root))
             yield break;
-        var fullName = RequiredDeclarationName(root, path);
+        var fullName = RequiredDeclarationName(root);
         var typeId = ReadRootDeclarationId(root, fullName);
-        RegisterDeclaration(declarations, typeId, root);
+        RegisterDeclaration(declarations, typeId, file);
 
         var baseTypeName = root.Element("Base")?.Element("BaseTypeName")?.Value;
         // The header says what the type is, not what uses it. Its members are uses, except an
@@ -280,7 +311,7 @@ internal sealed class RepositoryApiDocsBackend : IApiDocsBackend
             var memberName = member.Attribute("MemberName")?.Value;
             var memberSymbol = memberName is null ? fullName : $"{fullName}.{memberName}";
             var memberId = ReadMemberDeclarationId(member, typeId);
-            RegisterDeclaration(declarations, memberId, member);
+            RegisterDeclaration(declarations, memberId, file);
             var signature = member.Elements("MemberSignature")
                 .LastOrDefault(element => string.Equals(element.Attribute("Language")?.Value, "C#", StringComparison.Ordinal))
                 ?.Attribute("Value")?.Value;
@@ -555,7 +586,7 @@ internal sealed class RepositoryApiDocsBackend : IApiDocsBackend
     {
         var root = XDocument.Load(path).Root
             ?? throw new InvalidDataException($"{path} has no XML root element.");
-        var fullName = RequiredDeclarationName(root, path);
+        var fullName = RequiredDeclarationName(root);
         var typeId = ReadRootDeclarationId(root, fullName);
         var members = root.Descendants("Member")
             .Where(member => memberName is null || MemberNameMatches(member.Attribute("MemberName")?.Value, memberName))
@@ -667,11 +698,21 @@ internal sealed class RepositoryApiDocsBackend : IApiDocsBackend
         return signatures[0]!;
     }
 
-    private static string RequiredDeclarationName(XElement root, string path)
+    /// <summary>
+    /// Upstream publishes one namespace document with an empty name and only placeholder text. It
+    /// declares nothing a caller could name, so the searches pass over it. A document without the
+    /// attribute, or an unnamed type, is still a fault.
+    /// </summary>
+    private static bool IsUnnamedNamespacePlaceholder(XElement root) =>
+        root.Name.LocalName == "Namespace"
+        && root.Attribute("FullName") is null
+        && root.Attribute("Name") is { Value.Length: 0 };
+
+    private static string RequiredDeclarationName(XElement root)
     {
         var name = root.Attribute("FullName")?.Value ?? root.Attribute("Name")?.Value;
         if (string.IsNullOrWhiteSpace(name))
-            throw new InvalidDataException($"Repository declaration '{path}' has no canonical name.");
+            throw new InvalidDataException($"Repository {root.Name.LocalName} document has no canonical name.");
         return name;
     }
 
@@ -686,16 +727,14 @@ internal sealed class RepositoryApiDocsBackend : IApiDocsBackend
     }
 
     private static void RegisterDeclaration(
-        System.Collections.Concurrent.ConcurrentDictionary<string, object> declarations,
+        System.Collections.Concurrent.ConcurrentDictionary<string, string> declarations,
         string declarationId,
-        object declaration)
+        string file)
     {
-        if (!declarations.TryAdd(declarationId, declaration)
-            && (!declarations.TryGetValue(declarationId, out var existing)
-                || !ReferenceEquals(existing, declaration)))
+        if (!declarations.TryAdd(declarationId, file))
         {
             throw new InvalidDataException(
-                $"Repository declaration ID '{declarationId}' is duplicated.");
+                $"Repository declaration ID '{declarationId}' is duplicated; '{declarations[declarationId]}' declares it too.");
         }
     }
 
