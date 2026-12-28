@@ -91,8 +91,8 @@ public sealed class MarkdownAtomicBlocksTests
     [TestMethod]
     public void FindTreatsMinimalYamlFrontMatterAsAtomic()
     {
-        // The smallest input Markdig 1.3.2 actually parses as front matter: one content line,
-        // even a blank one. This pins the arithmetic at its lower boundary.
+        // The smallest front matter that has a content line, even a blank one. This pins the
+        // arithmetic at its lower boundary; the empty block below takes the zero-lines guard.
         const string document =
             "---\n" +
             "\n" +
@@ -108,11 +108,11 @@ public sealed class MarkdownAtomicBlocksTests
     }
 
     [TestMethod]
-    public void FindDoesNotTreatAdjacentFencesAsFrontMatter()
+    public void FindTreatsAdjacentFencesAsEmptyFrontMatter()
     {
-        // Measured against Markdig 1.3.2: "---" on adjacent lines is two thematic breaks, not an
-        // empty front-matter block. This is the boundary the zero-lines guard in Find defends, and
-        // it is why that guard is never reached today.
+        // Markdig reads "---" on adjacent lines as an empty front-matter block. It has no content
+        // line to measure from, so this is the case the zero-lines guard in Find handles: the range
+        // covers both fences, [1, 3).
         const string document =
             "---\n" +
             "---\n" +
@@ -121,6 +121,8 @@ public sealed class MarkdownAtomicBlocksTests
 
         var blocks = MarkdownAtomicBlocks.Find(document);
 
-        Assert.IsEmpty(blocks);
+        Assert.HasCount(1, blocks);
+        Assert.AreEqual(1, blocks[0].StartLine);
+        Assert.AreEqual(3, blocks[0].EndLine);
     }
 }

@@ -60,16 +60,16 @@ public sealed class MarkdownFrontMatterTests
     }
 
     [TestMethod]
-    public void BodyStartLineIsOneForAdjacentFencesWhichAreNotFrontMatter()
+    public void BodyStartLineSkipsAdjacentFencesWhichAreEmptyFrontMatter()
     {
-        // Measured against Markdig 1.3.2: "---" on adjacent lines is two thematic breaks, not an
-        // empty front-matter block, so the document starts at line 1 like any other.
+        // Markdig reads "---" on adjacent lines as an empty front-matter block, so the body starts
+        // after both fences and the blank line that follows them.
         const string document =
             "---\n" +
             "---\n" +
             "\n" +
             "# Heading One\n";
 
-        Assert.AreEqual(1, MarkdownFrontMatter.BodyStartLine(document));
+        Assert.AreEqual(4, MarkdownFrontMatter.BodyStartLine(document));
     }
 }

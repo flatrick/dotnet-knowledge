@@ -21,15 +21,15 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <PackageReference Include="ModelContextProtocol" Version="2.0.0" />
-    <PackageReference Include="Microsoft.Extensions.Hosting" Version="10.0.8" />
+    <PackageReference Include="ModelContextProtocol" Version="2.5.0" />
+    <PackageReference Include="Microsoft.Extensions.Hosting" Version="11.0.1" />
     <!--
       Derives the package version from git: 0.1.0-preview.{height}.g{commit}, configured in
       version.json at the repository root. The embedded commit id is what lets
       `dotnet scripts/install-mcp-tool.cs` tell an installed tool built from this checkout's HEAD
       apart from a stale one. Build-time only, so it adds nothing to the shipped package.
     -->
-    <PackageReference Include="Nerdbank.GitVersioning" Version="3.10.85" PrivateAssets="all" />
+    <PackageReference Include="Nerdbank.GitVersioning" Version="3.10.94" PrivateAssets="all" />
   </ItemGroup>
 
   <ItemGroup>
