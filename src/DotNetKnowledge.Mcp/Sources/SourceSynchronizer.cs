@@ -5,6 +5,8 @@ namespace DotNetKnowledge.Mcp.Sources;
 
 public sealed class SourceSynchronizer
 {
+    internal const string IntegrityFailureMessage = "The synchronized checkout failed integrity validation.";
+
     private const string ClaimedGenerationSuffix = ".resume";
 
     private static readonly TimeSpan RepositoryReadinessPollInterval = TimeSpan.FromMilliseconds(50);
@@ -279,6 +281,20 @@ public sealed class SourceSynchronizer
             if (!resumed)
             {
                 progress?.Report("clone");
+                try
+                {
+                    await GitPathLimits.EnsureRepositoryPathIsUsableAsync(
+                        stagedRepositoryDirectory,
+                        _timeouts,
+                        cancellationToken).ConfigureAwait(false);
+                }
+                catch (SourcePathTooLongException)
+                {
+                    // Nothing was downloaded, so there is nothing here for a later sync to resume.
+                    TryDeleteDirectory(generationStaging);
+                    throw;
+                }
+
                 await GitCommandRunner.RunAsync(
                     null,
                     ["clone", "--filter=blob:none", "--no-checkout", "--sparse", "--quiet", "--", definition.Url, stagedRepositoryDirectory],
@@ -735,7 +751,7 @@ public sealed class SourceSynchronizer
         }
     }
 
-    private static void TryDeleteDirectory(string path)
+    internal static void TryDeleteDirectory(string path)
     {
         try
         {
@@ -778,12 +794,32 @@ public sealed class SourceSynchronizer
             cancellationToken,
             timeouts).ConfigureAwait(false);
         progress?.Report("checkout");
-        await GitCommandRunner.RunAsync(
-            repositoryDirectory,
-            ["checkout", "--detach", "--quiet", "FETCH_HEAD"],
-            GitCommandKind.Bulk,
-            cancellationToken,
-            timeouts).ConfigureAwait(false);
+
+        // Forced, because a resumed tree can lack files that an earlier checkout failed to create.
+        // Git otherwise takes their absence for a local deletion and preserves it. The cache is
+        // this server's own, so there are no local changes to lose.
+        try
+        {
+            await GitCommandRunner.RunAsync(
+                repositoryDirectory,
+                ["checkout", "--force", "--detach", "--quiet", "FETCH_HEAD"],
+                GitCommandKind.Bulk,
+                cancellationToken,
+                timeouts).ConfigureAwait(false);
+        }
+        catch (InvalidOperationException)
+        {
+            if (await GitPathLimits.FindMissingLongPathsAsync(
+                    repositoryDirectory,
+                    definition.Sparse,
+                    timeouts,
+                    cancellationToken).ConfigureAwait(false) is SourcePathTooLongException tooLong)
+            {
+                throw tooLong;
+            }
+
+            throw;
+        }
 
         progress?.Report("validate");
         var commit = (await GitCommandRunner.RunAsync(
@@ -804,13 +840,22 @@ public sealed class SourceSynchronizer
             GitCommandKind.Walk,
             cancellationToken,
             timeouts).ConfigureAwait(false);
+        if (await GitPathLimits.FindMissingLongPathsAsync(
+                repositoryDirectory,
+                definition.Sparse,
+                timeouts,
+                cancellationToken).ConfigureAwait(false) is { } missingFiles)
+        {
+            throw missingFiles;
+        }
+
         if (!OriginsMatch(origin, definition.Url)
             || !string.IsNullOrWhiteSpace(status)
             || definition.Sparse.Any(path =>
                 !Directory.Exists(Path.Combine(repositoryDirectory, path))
                 && !File.Exists(Path.Combine(repositoryDirectory, path))))
         {
-            throw new InvalidOperationException("The synchronized checkout failed integrity validation.");
+            throw new InvalidOperationException(IntegrityFailureMessage);
         }
 
         return commit;

@@ -606,8 +606,29 @@ exactly this:
 git clone --filter=blob:none --no-checkout --sparse <url> <dir>
 git -C <dir> sparse-checkout set <paths...>
 git -C <dir> fetch --depth 1 origin <pin-or-head>
-git -C <dir> checkout --detach FETCH_HEAD
+git -C <dir> checkout --force --detach FETCH_HEAD
 ```
+
+The checkout is forced so that a resumed download regains files an earlier attempt could not create.
+
+On Windows every Git command runs with `-c core.longpaths=true`, because the cache folder and an
+upstream file name together pass 259 characters in an ordinary user profile. No Git configuration
+outside the cache is written. Git still rejects a cache folder that is itself too deep. `sync_source`
+then names the length as the cause, which it does only after checking that Git cannot use the path or
+that every missing file is over the limit:
+
+```json
+{
+  "error": "sync_failed",
+  "cause": "path_too_long",
+  "message": "Git cannot use a repository this deep in the cache folder. Example, 221 characters: … Set the DOTNET_KNOWLEDGE_CACHE environment variable to a shorter folder, restart the server, and call sync_source again.",
+  "source": "csharplang",
+  "path": "…",
+  "pathLength": 221
+}
+```
+
+Any other failed sync is `sync_failed` without `cause`.
 
 A package supplement is fetched over the feed's NuGet v3 `PackageBaseAddress` resource, HTTPS only
 and never through the machine's NuGet configuration or global package folder, so what the server

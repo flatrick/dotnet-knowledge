@@ -187,6 +187,20 @@ public sealed class SourcesTool
                 },
                 WriteOptions);
         }
+        catch (SourcePathTooLongException exception)
+        {
+            return JsonSerializer.Serialize(
+                new
+                {
+                    error = "sync_failed",
+                    cause = "path_too_long",
+                    message = exception.Message,
+                    source = name,
+                    path = exception.Path,
+                    pathLength = exception.Path.Length,
+                },
+                WriteOptions);
+        }
         catch (InvalidOperationException exception)
         {
             return JsonSerializer.Serialize(

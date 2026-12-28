@@ -24,6 +24,15 @@ needs more.
 
 ---
 
+### 2026-12-28 · Git for Windows ignores the Windows `LongPathsEnabled` setting · environment
+
+Git refuses a full path of 260 characters or more unless its own `core.longpaths` is set, even where
+`LongPathsEnabled` is 1. Its exit codes hide this: `git checkout` can exit 0 with files missing, and
+`git status` can then exit 0 with empty output. `core.longpaths` has a gap too: a `.git` path over 220
+characters passed through `GIT_DIR`, as `git clone --sparse` does, still fails with `'$GIT_DIR' too big`.
+
+---
+
 ### 2026-08-16 · Linux truncates a process name to 15 characters, and `dotnet-knowledge` is 16 · environment
 
 Anything that finds this server's processes by **name** works on Windows and finds nothing on Linux.

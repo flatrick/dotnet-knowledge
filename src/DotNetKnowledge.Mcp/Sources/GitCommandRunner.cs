@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Text;
 
 namespace DotNetKnowledge.Mcp.Sources;
 
@@ -21,6 +22,11 @@ internal sealed class GitCommandRunner
                 RedirectStandardOutput = true,
                 RedirectStandardError = true,
 
+                // Git writes paths as UTF-8. The default is the console code page, which on Windows
+                // turns a non-ASCII file name into one that does not exist.
+                StandardOutputEncoding = Encoding.UTF8,
+                StandardErrorEncoding = Encoding.UTF8,
+
                 // Git blocks during process startup when it inherits a piped stdin handle from a
                 // parent whose own streams are pipes — which is what an MCP client creates. Even
                 // `git --version` hangs. Redirecting is what fixes it; the stream is closed below
@@ -30,6 +36,16 @@ internal sealed class GitCommandRunner
                 CreateNoWindow = true,
             },
         };
+
+        // Git for Windows refuses any path of 260 characters or more unless core.longpaths is set,
+        // whatever the Windows LongPathsEnabled setting says, and the cache reaches that length in
+        // an ordinary user profile. `-c` applies to this process and to the git processes it
+        // starts, and writes no configuration file.
+        if (OperatingSystem.IsWindows())
+        {
+            process.StartInfo.ArgumentList.Add("-c");
+            process.StartInfo.ArgumentList.Add("core.longpaths=true");
+        }
 
         foreach (var argument in arguments)
             process.StartInfo.ArgumentList.Add(argument);
