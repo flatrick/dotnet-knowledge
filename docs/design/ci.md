@@ -74,8 +74,8 @@ for the actions themselves.
 runs-on: ubuntu-latest
 
 - uses: actions/checkout@v7.0.1
-- uses: actions/setup-dotnet@v6.0.0
-- uses: actions/upload-artifact@v7.0.1
+- uses: actions/setup-dotnet@v6.1.0
+- uses: actions/upload-artifact@v7.0.2
 ```
 
 The server suite needs SDK 10 and Git only, with no network access and no platform-specific
@@ -85,7 +85,31 @@ Visual Studio's `MSBuild.exe` and is now [flatrick/dotnet-code-examples](https:/
 image beyond a current .NET 10 SDK and Git.
 
 Exact action tags trade automatic patch adoption for one reviewable commit per version change.
-`.github/dependabot.yml` supplies the adoption, weekly, scoped to `github-actions`.
+`.github/dependabot.yml` supplies the adoption, weekly, for the actions and for the NuGet packages.
+
+### Dependabot pull requests
+
+**No workflow verifies a Dependabot pull request while Actions is disabled.** Check out its branch
+and run the suite locally before merging:
+
+```bash
+dotnet test DotNetKnowledge.slnx
+```
+
+The suite does not exercise an action, so for an action update also read the release notes.
+
+NuGet minor and patch updates share one pull request, and each major update gets its own, because a
+major update needs its own review.
+
+Dependabot reads the projects through `DotNetKnowledge.slnx` and updates their `PackageReference`
+versions. Two kinds of version it leaves alone, so move them by hand:
+
+- `Project Sdk="MSTest.Sdk/x"` in the test projects.
+- `#:package` directives in file-based programs, such as `scripts/probes/probe-mcp-host.cs`.
+
+Version updates follow the schedule and are not a security channel. Vulnerability alerts and the
+pull requests that fix them are the repository settings **Dependabot alerts** and **Dependabot
+security updates**, under Settings → Advanced Security. `dependabot.yml` cannot turn them on.
 
 ### When an action cannot move
 

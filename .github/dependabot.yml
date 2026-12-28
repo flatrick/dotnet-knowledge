@@ -1,14 +1,28 @@
-# Watches the action versions pinned in .github/workflows/corpus-tests.yml. Those are
-# exact vX.Y.Z tags, so every update arrives as a reviewable pull request that
-# the corpus workflow then verifies.
+# Weekly version updates for the action versions pinned in
+# .github/workflows/server-tests.yml and for the NuGet packages of the projects
+# in DotNetKnowledge.slnx, which Dependabot finds from the root directory.
 #
-# github-actions only. NuGet versions in this repository are pinned to specific
-# historical releases as part of the corpus contract — Microsoft.Net.Compilers
-# 1.3.2 is pinned because it is old — so a nuget entry would open pull requests
-# that must always be rejected.
+# Actions is disabled for this repository, so nothing verifies these pull
+# requests. Run `dotnet test DotNetKnowledge.slnx` locally on the pull request
+# branch before merging one.
+#
+# Dependabot does not update `Project Sdk="MSTest.Sdk/x"` or `#:package`
+# versions; move those by hand. Security updates are a repository setting, not
+# part of this file. Details: docs/design/ci.md
 version: 2
 updates:
   - package-ecosystem: github-actions
     directory: "/"
     schedule:
       interval: weekly
+
+  - package-ecosystem: nuget
+    directory: "/"
+    schedule:
+      interval: weekly
+    groups:
+      # One pull request for the low-risk updates. A major update matches no
+      # group, so it gets its own pull request and its own review.
+      nuget-minor-patch:
+        patterns: ["*"]
+        update-types: [minor, patch]
