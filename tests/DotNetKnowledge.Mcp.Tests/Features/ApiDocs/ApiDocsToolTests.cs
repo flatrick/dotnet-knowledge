@@ -431,6 +431,24 @@ public sealed class ApiDocsToolTests
     }
 
     [TestMethod]
+    public void EveryApiToolDescriptionSaysWhereTheFrameworkIsWhenTheTopLevelFieldsAreAbsent()
+    {
+        var descriptions = typeof(ApiDocsTool).GetMethods()
+            .Where(method => method.GetCustomAttribute<McpServerToolAttribute>() is not null)
+            .Select(method =>
+                method.GetCustomAttribute<System.ComponentModel.DescriptionAttribute>()!.Description)
+            .ToArray();
+
+        Assert.HasCount(4, descriptions);
+        foreach (var description in descriptions)
+        {
+            StringAssert.Contains(
+                description, "Each NuGet entry in searchedSources names the framework queried.");
+            StringAssert.Contains(description, "they can be absent even with source set");
+        }
+    }
+
+    [TestMethod]
     public async Task LookupApiReportsAbsenceAgainstStatedCoverageRatherThanCompleteness()
     {
         var root = Path.Combine(Path.GetTempPath(), $"dotnet-knowledge-tests-{Guid.NewGuid():N}");

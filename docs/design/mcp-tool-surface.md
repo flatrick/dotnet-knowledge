@@ -54,15 +54,19 @@ sync_source(name, ref?)
 ── API docs ──────────────────────────────────────────────────────────
 framework?, on all four: which target framework of a source's pinned
     NuGet package supplement(s) to query — net472, net8.0, net9.0 or
-    net10.0 — omitted selecting the cataloged default, net10.0. Every
-    result carries effectiveFramework, defaultFramework and
-    availableFrameworks; an unavailable value is a
-    framework_not_available error listing them, never an empty result.
+    net10.0 — omitted selecting the cataloged default, net10.0. An
+    unavailable value is a framework_not_available error listing the
+    available ones, never an empty result.
     Rejected as invalid_request with source: "dotnet-api-docs", whose
-    documentation is framework-neutral. An unfiltered query spanning more
-    than one package-bearing source (e.g. roslyn-api-docs and msbuild at
-    once) reports these three as null at the top level instead of naming
-    one arbitrarily; scope with source to get them back.
+    documentation is framework-neutral. Each NuGet entry in
+    searchedSources names the framework queried, on all four tools and
+    even when nothing matched. effectiveFramework, defaultFramework and
+    availableFrameworks repeat it at the top level only when the query
+    read one package-bearing source whose packages agree on all three;
+    otherwise they are omitted rather than naming one arbitrarily.
+    source: "msbuild" returns them; source: "roslyn-api-docs" does not,
+    because its packages ship different framework sets. list_sources
+    reports each package's own default and available frameworks.
 
 skippedDeclarations, on all four: present only when the queried package
     corpus omits something the metadata reader could not model, and
@@ -474,9 +478,10 @@ makes the whole source unsynchronized, because a source that answers from one ha
 missing the other is exactly the plausible absence this server exists to avoid.
 
 For the same reason, a lookup that found nothing reports the coverage it actually searched — the
-sources, the framework, the frameworks available — and says the name may be invalid *or* outside
-that coverage. It does not send the caller to `search_api`: that tool searches the same coverage,
-so the referral would promise a completeness neither tool has.
+sources, each package's framework among them, and the frameworks available when the packages agree
+on them — and says the name may be invalid *or* outside that coverage. It does not send the caller
+to `search_api`: that tool searches the same coverage, so the referral would promise a completeness
+neither tool has.
 
 ### A source can be checkout-less
 
@@ -490,18 +495,20 @@ unrelated to any other source's. Each package still carries `cohort: false` in t
 as independently versioned rather than required to share one manifest-agreed version with its
 source's other packages, the way `roslyn-api-docs`'s cohort packages do. The four happen to agree on
 `(EffectiveFramework, DefaultFramework, AvailableFrameworks)` today, since they ship on one MSBuild
-release train — the per-source agreement check (below) still applies and would fail closed the day
-one of them diverges.
+release train — the day one of them diverges, the agreement check below withholds the top-level triple
+for `msbuild` too.
 
-The one invariant this shape cannot honor is "every package under one source agrees on
-`framework`/`AvailableFrameworks`" — that guarantee is what lets a `roslyn-api-docs` query report one
-top-level framework triple for every package it composed. It holds *within* a single source, cohort
-or not, and a mismatch there still fails closed. It was never meant to hold *across* independently
-versioned sources. An unfiltered query that happens to span both `roslyn-api-docs` and `msbuild`
-reports `null` for the top-level `framework`/`defaultFramework`/`availableFrameworks` fields instead
-of picking one arbitrarily — every hit still carries its own `NuGetProvenance.framework`, so no
-information is lost, only the misleading single-valued rollup is withheld. Scoping the query with
-`source: "msbuild"` (or any other single source) restores the one-triple answer exactly as before.
+Packages never have to agree on that triple, not even within one source or one cohort. A query
+reports top-level `effectiveFramework`/`defaultFramework`/`availableFrameworks` only when it read
+exactly one package-bearing source and every package in it has the same three values. Otherwise the
+fields are omitted instead of picking one arbitrarily, and the query still succeeds. Two cases reach
+that today: an unfiltered query, which spans both `roslyn-api-docs` and `msbuild`, and a query scoped
+to `source: "roslyn-api-docs"`, whose two packages share a version but not a framework set
+(`Microsoft.CodeAnalysis.Features` has no `net472` build; `Microsoft.CodeAnalysis.Workspaces.MSBuild`
+does). Scoping with `source: "msbuild"` does return the triple. Nothing is lost when it is absent:
+every NuGet entry in `searchedSources`, and the provenance of every match from a package, carries its
+own `framework`, and `list_sources` reports each package's default and available frameworks. Only
+the misleading single-valued rollup is withheld.
 
 ## The provenance envelope
 

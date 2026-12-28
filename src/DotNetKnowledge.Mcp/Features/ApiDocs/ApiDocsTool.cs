@@ -19,14 +19,15 @@ public sealed class ApiDocsTool
     private const string FrameworkDescription =
         "Some sources answer partly or entirely from one or more pinned NuGet packages, each " +
         "declaring one API surface per target framework; pass framework to choose which - net472, " +
-        "net8.0, net9.0 or net10.0 - and omit it for the cataloged default. Every response reports " +
-        "the effectiveFramework it queried beside defaultFramework and availableFrameworks, and an " +
-        "unavailable value returns framework_not_available listing them rather than an empty " +
-        "result. A source with no package supplement is framework-neutral, so framework is " +
-        "rejected against it (e.g. source: \"dotnet-api-docs\"). When a query spans more than one " +
-        "package-bearing source at once, effectiveFramework/defaultFramework/availableFrameworks " +
-        "are omitted at the top level instead of naming one arbitrarily - scope with source to get " +
-        "them back. Call list_sources for the current set of sources and which carry packages.";
+        "net8.0, net9.0 or net10.0 - and omit it for the cataloged default. An unavailable value " +
+        "returns framework_not_available listing the available ones rather than an empty result. " +
+        "A source with no package supplement is framework-neutral, so framework is " +
+        "rejected against it (e.g. source: \"dotnet-api-docs\"). Each NuGet entry in " +
+        "searchedSources names the framework queried. Top-level effectiveFramework, " +
+        "defaultFramework and availableFrameworks appear only when the query read one " +
+        "package-bearing source whose packages agree on all three, so they can be absent even with " +
+        "source set. Call list_sources for the current set of sources, which carry packages, and " +
+        "each package's frameworks.";
 
     [McpServerTool(Name = "lookup_api", ReadOnly = true, Idempotent = true)]
     [Description(
